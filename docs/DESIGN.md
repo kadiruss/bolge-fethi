@@ -174,8 +174,21 @@ Puanları yalnızca sunucu yazar: `users.score` (toplam), `users.weeklyScore` ve
 | Boş hücre boyama | 1 |
 | Rakipten hücre alma | 2 |
 | Koşu (km başına, günlük ödül sınırından bağımsız, 30 km/s hız kontrolüyle) | 5 |
-| Simge yapı ele geçirme: yerel / tarihi / efsanevi | 20 / 50 / 200 |
-| Kuleli yapı ele geçirme bonusu | kule seviyesi × 10 |
+| Simge yapı ele geçirme | `tierÇarpanı × (10 + zorluk)` (aşağıda) |
 | Elde tutma (her saat; gelir toplarken ve yapı el değiştirirken hesaplanır, en fazla 24 saat) | 1 / 3 / 10 |
+
+### Ele geçirme puanı: zorluğa göre
+- `zorluk = gerekenSaldıran × gerekenDakika`, ele geçirme anındaki `captureRequirement` değerinden hesaplanır.
+  - Sahipsiz: 1×2 = 2. Sahipli, kulesiz: 1×3 = 3. Kule L1: 1×5 = 5. L7: 2×35 = 70. L12: 2×60 = 120. L13: 3×60 = 180. L24: 4×60 = 240.
+- `tierÇarpanı`: yerel 1, tarihi 3, efsanevi 10.
+- Puan, kuşatmaya **aktif katılan her saldırana** ayrı ayrı verilir. Takım çalışması cezalandırılmaz.
+
+| | Sahipsiz | Kulesiz | Kule L1 | Kule L7 | Kule L13 | Kule L24 |
+|---|---|---|---|---|---|---|
+| Yerel | 12 | 13 | 15 | 80 | 190 | 250 |
+| Tarihi | 36 | 39 | 45 | 240 | 570 | 750 |
+| Efsanevi | 120 | 130 | 150 | 800 | 1900 | 2500 |
+
+Test vektörleri: `capturePoints(local, sahipsiz) = 12`, `capturePoints(historic, L7) = 240`, `capturePoints(legendary, L24) = 2500`.
 
 Sıralamalar: haftalık, tüm zamanlar, klan (haftalık). Ücretsiz oyuncu ilk 10'u ve kendi sırasını görür, Pro ilk 100'ü görür.
