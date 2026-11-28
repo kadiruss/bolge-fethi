@@ -191,4 +191,18 @@ Puanları yalnızca sunucu yazar: `users.score` (toplam), `users.weeklyScore` ve
 
 Test vektörleri: `capturePoints(local, sahipsiz) = 12`, `capturePoints(historic, L7) = 240`, `capturePoints(legendary, L24) = 2500`.
 
+### Savunma puanı
+- **Püskürtme:** Kuşatma, yapı el değiştirmeden sona ererse (10 dk boyunca saldıran ping'i gelmez) ve kuşatma sırasında en az bir savunmacı yarıçapta aktif bulunduysa, kuşatma püskürtülmüş sayılır.
+- Puan: `floor(capturePoints / 2)`. Kuşatmanın başladığı andaki zorluk kullanılır. Puanı, kuşatma sırasında toplam **en az 2 dakika** aktif bulunan her savunmacı ayrı ayrı alır.
+- **Hileye karşı koşullar:**
+  - Saldırıların toplam en az 2 dk aktif sürmüş olması gerekir. Gelip hemen giden bir saldırı puan vermez.
+  - Saldıran ile savunmacı farklı klanlardan olmalıdır (zaten kural gereği).
+  - Aynı saldıran ve savunmacı ikilisi günde en fazla 1 kez savunma puanı üretir (`defensePairs/{attacker_defender_day}`). Arkadaşınla sahte saldırı yaparak puan kasılamaz.
+  - Aynı yapıdan aynı savunmacıya en fazla 6 saatte bir puan verilir.
+- Bunun için `siege` belgesine `defenderActiveSec { uid: saniye }` ve `attackerActiveSec` alanları eklenir.
+- Terk edilmiş kuşatmalar bir sonraki ping'i beklemeden sonuçlanmalıdır. Bu yüzden zamanlanmış bir `sweepSieges` fonksiyonu her 10 dakikada bir çalışıp bayat kuşatmaları kapatır ve savunma puanlarını dağıtır.
+- Savunmacılara bildirim gider: "🛡️ {yapı} savunuldu! +{puan} puan".
+
+Test vektörleri: `defensePoints(legendary, L24) = 1250`, `defensePoints(local, sahipsiz değil/kulesiz) = 6` (floor(13/2)).
+
 Sıralamalar: haftalık, tüm zamanlar, klan (haftalık). Ücretsiz oyuncu ilk 10'u ve kendi sırasını görür, Pro ilk 100'ü görür.
