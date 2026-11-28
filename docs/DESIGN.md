@@ -164,3 +164,18 @@ Hepsi `onCall`, giriş zorunlu. Hata: `HttpsError` (`failed-precondition`, `inva
 | towerRefund(1000) / towerRefund(55) | 500 / 27 |
 | runReward(4.37 km, bugün 0) | 43 |
 | runReward(20 km, bugün 70) | 30 |
+
+## 12. Puan ve sıralama (entegrasyonda eklenecek)
+
+Puanları yalnızca sunucu yazar: `users.score` (toplam), `users.weeklyScore` ve `users.scoreWeek`. Haftalık puan `weekKey` mantığıyla sıfırlanır. Klanın haftalık puanı `clans.weeklyScore` alanında, üyelerin puanları toplanarak tutulur.
+
+| Eylem | Puan |
+|---|---|
+| Boş hücre boyama | 1 |
+| Rakipten hücre alma | 2 |
+| Koşu (km başına, günlük ödül sınırından bağımsız, 30 km/s hız kontrolüyle) | 5 |
+| Simge yapı ele geçirme: yerel / tarihi / efsanevi | 20 / 50 / 200 |
+| Kuleli yapı ele geçirme bonusu | kule seviyesi × 10 |
+| Elde tutma (her saat; gelir toplarken ve yapı el değiştirirken hesaplanır, en fazla 24 saat) | 1 / 3 / 10 |
+
+Sıralamalar: haftalık, tüm zamanlar, klan (haftalık). Ücretsiz oyuncu ilk 10'u ve kendi sırasını görür, Pro ilk 100'ü görür.
