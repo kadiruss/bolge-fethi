@@ -11,11 +11,15 @@ dependencies:
   cloud_functions: ^7.1.0
   firebase_auth: ^7.1.0
   firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
+  firebase_storage: ^14.1.0
   flutter:
     sdk: flutter
   flutter_map: ^8.3.2
   geolocator: ^14.1.2
   google_mobile_ads: ^9.2.0
+  image: ^4.13.1
+  image_picker: ^1.2.4
   in_app_purchase: ^3.3.1
   intl: ^0.20.3
   latlong2: ^0.10.1

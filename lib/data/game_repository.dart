@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+
+import 'package:latlong2/latlong.dart';
+
 import '../core/geo/cell_grid.dart';
 import '../core/models/models.dart';
 
@@ -32,4 +36,76 @@ abstract class GameRepository {
     required String productId,
     required String purchaseToken,
   });
+
+  // ---------------------------------------------------------------------
+  // v2: ekonomi, simge yapılar, kuleler, klanlar, profil (DESIGN.md §9-10)
+  // Varsayılan gövdeler sözleşmeyi belgelemek içindir; uygulamalar ezer.
+  // ---------------------------------------------------------------------
+
+  /// Oyuncu belgesini canlı izler (altın, klan, fotoğraf değişince güncellenir).
+  Stream<Player?> watchPlayer(String uid) => throw UnimplementedError();
+
+  /// Verilen bölgelerdeki simge yapıları canlı izler.
+  Stream<List<Landmark>> watchLandmarks(List<String> regions) =>
+      throw UnimplementedError();
+
+  /// Sunucudan [p] çevresindeki ~5 km karonun simge yapılarını içe aktarmasını ister.
+  /// (`landmarksInArea`). Karo zaten içe aktarılmışsa hızlı döner.
+  Future<void> ensureLandmarksNear(LatLng p) => throw UnimplementedError();
+
+  /// Kuşatma/ele geçirme için 30 sn'de bir çağrılır (`siegePing`).
+  Future<SiegeStatus> siegePing(
+    String landmarkId,
+    LatLng position, {
+    required double accuracyMeters,
+  }) => throw UnimplementedError();
+
+  /// Sahip olunan yapıya kule kurar. Kalan altını döner (`buildTower`).
+  Future<int> buildTower(String landmarkId) => throw UnimplementedError();
+
+  /// Birikmiş geliri toplar (`collectIncome`).
+  Future<({int collected, int coins})> collectIncome() =>
+      throw UnimplementedError();
+
+  /// Kaydedilmiş koşunun altın ödülünü alır (`claimRunReward`).
+  Future<({int reward, int coins})> claimRunReward(String runId) =>
+      throw UnimplementedError();
+
+  Future<String> createClan({
+    required String name,
+    required String tag,
+    required FlagSpec flag,
+  }) => throw UnimplementedError();
+
+  Future<String> joinClan(String inviteCode) => throw UnimplementedError();
+
+  Future<void> leaveClan() => throw UnimplementedError();
+
+  Future<Clan?> loadClan(String clanId) => throw UnimplementedError();
+
+  Future<List<Player>> clanMembers(String clanId) => throw UnimplementedError();
+
+  /// Bayrağı kaydeder (istemci yazabilir; Pro desenleri sunucu kuralıyla değil
+  /// istemcide kontrol edilir).
+  Future<void> saveFlag(String uid, FlagSpec flag) =>
+      throw UnimplementedError();
+
+  /// 512×512 JPEG yükler; sunucu `photoUrl`'i yazar. İndirme URL'ini döner.
+  Future<String> uploadPhoto(String uid, Uint8List jpeg) =>
+      throw UnimplementedError();
+
+  Future<void> reportUser(String targetUid, String reason) =>
+      throw UnimplementedError();
+
+  Future<void> setBlocked(
+    String uid,
+    String otherUid, {
+    required bool blocked,
+  }) => throw UnimplementedError();
+
+  Future<Set<String>> blockedUsers(String uid) => throw UnimplementedError();
+
+  /// FCM bildirim jetonunu kaydeder ("kulen saldırı altında").
+  Future<void> saveFcmToken(String uid, String token) =>
+      throw UnimplementedError();
 }

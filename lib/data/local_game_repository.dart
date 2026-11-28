@@ -10,7 +10,7 @@ import 'game_repository.dart';
 
 /// Firebase kurulmadan çalışan demo modu. Veriler cihazda saklanır ve
 /// oyunu test edebilmek için ilk konumun çevresine rakip botlar yerleştirilir.
-class LocalGameRepository implements GameRepository {
+class LocalGameRepository extends GameRepository {
   LocalGameRepository({SharedPreferences? prefs, math.Random? random})
     : _prefsOverride = prefs,
       _random = random ?? math.Random();

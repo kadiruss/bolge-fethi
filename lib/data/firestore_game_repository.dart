@@ -15,7 +15,7 @@ import 'game_repository.dart';
 ///   puanlar ve isPro Cloud Functions tarafından güncellenir.
 /// - `cells/{row:col}`: hücre sahibi + `region` (görünür alan sorgusu için).
 /// - `users/{uid}/runs/{runId}`: koşu geçmişi.
-class FirestoreGameRepository implements GameRepository {
+class FirestoreGameRepository extends GameRepository {
   FirestoreGameRepository({
     FirebaseFirestore? firestore,
     FirebaseAuth? auth,

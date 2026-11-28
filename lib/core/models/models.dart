@@ -1,5 +1,9 @@
 import 'package:latlong2/latlong.dart';
 
+import 'world.dart';
+
+export 'world.dart';
+
 /// Oyuncu profili.
 class Player {
   const Player({
@@ -11,6 +15,12 @@ class Player {
     this.weeklyCells = 0,
     this.weekKey = '',
     this.totalDistanceMeters = 0,
+    this.coins = 0,
+    this.clanId,
+    this.clanTag,
+    this.flag,
+    this.photoUrl,
+    this.photoHidden = false,
   });
 
   final String uid;
@@ -28,9 +38,28 @@ class Player {
   final String weekKey;
   final double totalDistanceMeters;
 
+  /// Oyun parası (yalnızca sunucu yazar).
+  final int coins;
+  final String? clanId;
+  final String? clanTag;
+  final FlagSpec? flag;
+  final String? photoUrl;
+
+  /// 3+ şikayet sonrası fotoğraf gizlenir.
+  final bool photoHidden;
+
+  /// Gösterilecek fotoğraf (gizlenmişse null).
+  String? get visiblePhotoUrl => photoHidden ? null : photoUrl;
+
+  /// Bayrağı yoksa oyuncu renginden düz bayrak.
+  FlagSpec get effectiveFlag =>
+      flag ?? FlagSpec(colors: [color, 0xFFFFFFFF, color]);
+
   /// Bu haftanın puanı; kayıt eski haftaya aitse 0.
   int weeklyScore(String currentWeek) =>
       weekKey == currentWeek ? weeklyCells : 0;
+
+  static const _unset = Object();
 
   Player copyWith({
     String? name,
@@ -40,6 +69,12 @@ class Player {
     int? weeklyCells,
     String? weekKey,
     double? totalDistanceMeters,
+    int? coins,
+    Object? clanId = _unset,
+    Object? clanTag = _unset,
+    FlagSpec? flag,
+    Object? photoUrl = _unset,
+    bool? photoHidden,
   }) => Player(
     uid: uid,
     name: name ?? this.name,
@@ -49,6 +84,12 @@ class Player {
     weeklyCells: weeklyCells ?? this.weeklyCells,
     weekKey: weekKey ?? this.weekKey,
     totalDistanceMeters: totalDistanceMeters ?? this.totalDistanceMeters,
+    coins: coins ?? this.coins,
+    clanId: identical(clanId, _unset) ? this.clanId : clanId as String?,
+    clanTag: identical(clanTag, _unset) ? this.clanTag : clanTag as String?,
+    flag: flag ?? this.flag,
+    photoUrl: identical(photoUrl, _unset) ? this.photoUrl : photoUrl as String?,
+    photoHidden: photoHidden ?? this.photoHidden,
   );
 
   Map<String, dynamic> toMap() => {
@@ -59,6 +100,12 @@ class Player {
     'weeklyCells': weeklyCells,
     'weekKey': weekKey,
     'totalDistanceMeters': totalDistanceMeters,
+    'coins': coins,
+    'clanId': clanId,
+    'clanTag': clanTag,
+    'flag': flag?.toMap(),
+    'photoUrl': photoUrl,
+    'photoHidden': photoHidden,
   };
 
   factory Player.fromMap(String uid, Map<String, dynamic> m) => Player(
@@ -70,6 +117,12 @@ class Player {
     weeklyCells: (m['weeklyCells'] as num?)?.toInt() ?? 0,
     weekKey: m['weekKey'] as String? ?? '',
     totalDistanceMeters: (m['totalDistanceMeters'] as num?)?.toDouble() ?? 0,
+    coins: (m['coins'] as num?)?.toInt() ?? 0,
+    clanId: m['clanId'] as String?,
+    clanTag: m['clanTag'] as String?,
+    flag: FlagSpec.fromMap(m['flag']),
+    photoUrl: m['photoUrl'] as String?,
+    photoHidden: m['photoHidden'] as bool? ?? false,
   );
 }
 
