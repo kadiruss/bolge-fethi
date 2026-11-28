@@ -54,3 +54,6 @@ android/key.properties
 functions/node_modules/
 functions/lib/
 functions/service-account*.json
+
+# Ajan çalışma kopyaları
+.claude/worktrees/
