@@ -1,0 +1,368 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/geo/cell_grid.dart';
+import '../core/models/models.dart';
+import '../core/run/run_tracker.dart';
+import '../data/game_repository.dart';
+import '../data/local_game_repository.dart';
+import '../services/location_service.dart';
+
+/// Ücretsiz renkler.
+const freeColors = <int>[
+  0xFF1E88E5,
+  0xFF43A047,
+  0xFFE53935,
+  0xFFFB8C00,
+  0xFF8E24AA,
+  0xFF00ACC1,
+];
+
+/// Pro'ya özel renkler.
+const proColors = <int>[
+  0xFFFFD600,
+  0xFFD81B60,
+  0xFF3949AB,
+  0xFF00897B,
+  0xFF6D4C41,
+  0xFF546E7A,
+  0xFFC0CA33,
+  0xFFFF7043,
+  0xFF5E35B1,
+  0xFF00E5FF,
+  0xFF76FF03,
+  0xFF212121,
+];
+
+/// Koşu sırasında ekranda gösterilen olay (ör. "Rüzgar Koşucu'dan hücre aldın").
+class CaptureEvent {
+  const CaptureEvent(this.fromName, this.count);
+  final String fromName;
+  final int count;
+}
+
+/// Oyunun tüm durumu. UI bunu dinler.
+class GameController extends ChangeNotifier {
+  GameController({
+    required this.repo,
+    required this.location,
+    SharedPreferences? prefs,
+  }) : _prefsOverride = prefs;
+
+  final GameRepository repo;
+  final LocationService location;
+  final SharedPreferences? _prefsOverride;
+
+  static const _kPrivacyLat = 'privacy.lat';
+  static const _kPrivacyLng = 'privacy.lng';
+  static const _flushEvery = 10;
+
+  String? uid;
+  Player? player;
+  bool loading = true;
+  String? error;
+  LatLng? myPosition;
+  LocationAccess? locationAccess;
+  PrivacyZone? privacyZone;
+
+  // Harita verisi
+  Map<String, CellOwnership> _remoteCells = {};
+  final Map<String, CellOwnership> _pendingCells = {};
+  StreamSubscription<Map<String, CellOwnership>>? _cellsSub;
+  Set<String> _watchedRegions = {};
+  Set<String> _visibleRegions = {};
+
+  // Koşu durumu
+  RunTracker? _tracker;
+  StreamSubscription<GpsSample>? _runSub;
+  Timer? _clock;
+  bool simulating = false;
+  int runNewCells = 0;
+  int runCapturedCells = 0;
+  final _captureEvents = StreamController<CaptureEvent>.broadcast();
+
+  bool get needsProfile => !loading && player == null;
+  bool get isPro => player?.isPro ?? false;
+  bool get isRunning => _tracker != null;
+  RunTracker? get tracker => _tracker;
+  Stream<CaptureEvent> get captureEvents => _captureEvents.stream;
+  List<int> get availableColors =>
+      isPro ? [...freeColors, ...proColors] : freeColors;
+
+  Duration get runElapsed {
+    final start = _tracker?.startedAt;
+    return start == null ? Duration.zero : DateTime.now().difference(start);
+  }
+
+  /// Ekrandaki hücreler (sunucu + henüz gönderilmemiş yerel fetihler).
+  Map<String, CellOwnership> get cells => {..._remoteCells, ..._pendingCells};
+
+  Future<SharedPreferences> get _prefs async =>
+      _prefsOverride ?? await SharedPreferences.getInstance();
+
+  Future<void> init() async {
+    try {
+      uid = await repo.signIn();
+      player = await repo.loadPlayer(uid!);
+      final prefs = await _prefs;
+      final lat = prefs.getDouble(_kPrivacyLat);
+      final lng = prefs.getDouble(_kPrivacyLng);
+      if (lat != null && lng != null) {
+        privacyZone = PrivacyZone(LatLng(lat, lng));
+      }
+    } catch (e) {
+      error = 'Bağlantı kurulamadı: $e';
+    }
+    loading = false;
+    notifyListeners();
+  }
+
+  Future<void> createProfile(String name, int color) async {
+    final p = (player ?? Player(uid: uid!, name: name, color: color)).copyWith(
+      name: name.trim(),
+      color: color,
+    );
+    await repo.savePlayer(p);
+    player = p;
+    notifyListeners();
+  }
+
+  /// Konum izni ister ve haritayı oyuncunun konumuna getirir.
+  Future<LatLng?> locate() async {
+    locationAccess = await location.ensurePermission();
+    if (locationAccess == LocationAccess.granted) {
+      myPosition = await location.currentPosition() ?? myPosition;
+    }
+    final pos = myPosition;
+    if (pos != null && repo is LocalGameRepository) {
+      await (repo as LocalGameRepository).seedRivalsAround(
+        CellGrid.cellAt(pos),
+      );
+    }
+    _updateWatch();
+    notifyListeners();
+    return pos;
+  }
+
+  /// Harita hareket ettikçe çağrılır.
+  void setVisibleBounds(double south, double west, double north, double east) {
+    final regions = CellGrid.regionsInBounds(
+      south: south,
+      west: west,
+      north: north,
+      east: east,
+    );
+    // Çok uzaklaşınca (yüzlerce bölge) yükleme yapma; harita "yakınlaş" der.
+    _visibleRegions = regions.length > 60 ? {} : regions.toSet();
+    _updateWatch();
+  }
+
+  bool get zoomedOutTooFar => _visibleRegions.isEmpty;
+
+  void _updateWatch() {
+    final wanted = {..._visibleRegions};
+    final pos = myPosition;
+    if (pos != null) {
+      // Koşu sırasında oyuncunun çevresi her zaman izlenir.
+      final c = CellGrid.cellAt(pos);
+      const d = CellGrid.cellsPerRegion;
+      for (final dr in [-d, 0, d]) {
+        for (final dc in [-d, 0, d]) {
+          wanted.add(CellId(c.row + dr, c.col + dc).region);
+        }
+      }
+    }
+    if (setEquals(wanted, _watchedRegions)) return;
+    _watchedRegions = wanted;
+    _cellsSub?.cancel();
+    _cellsSub = repo
+        .watchRegions(wanted.toList())
+        .listen(
+          (m) {
+            _remoteCells = m;
+            notifyListeners();
+          },
+          onError: (Object e) {
+            error = 'Harita verisi alınamadı: $e';
+            notifyListeners();
+          },
+        );
+  }
+
+  // ---------------- Koşu ----------------
+
+  Future<bool> startRun({bool simulate = false}) async {
+    if (isRunning || player == null) return false;
+    if (!simulate) {
+      locationAccess = await location.ensurePermission();
+      if (locationAccess != LocationAccess.granted) {
+        notifyListeners();
+        return false;
+      }
+    }
+    final start = myPosition ?? await location.currentPosition();
+    if (simulate && start == null) return false;
+
+    simulating = simulate;
+    runNewCells = 0;
+    runCapturedCells = 0;
+    _tracker = RunTracker(privacyZones: [?privacyZone]);
+    final stream = simulate
+        ? SimulatedWalk(start!).stream()
+        : location.runStream();
+    _runSub = stream.listen(
+      _onSample,
+      onError: (Object e) {
+        error = 'GPS hatası: $e';
+        notifyListeners();
+      },
+    );
+    _clock = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => notifyListeners(),
+    );
+    notifyListeners();
+    return true;
+  }
+
+  void _onSample(GpsSample s) {
+    final tracker = _tracker;
+    final me = player;
+    if (tracker == null || me == null) return;
+    final entered = <CellId>[];
+    final result = tracker.add(s, newlyEntered: entered);
+    if (result == SampleResult.accepted || result == SampleResult.started) {
+      myPosition = s.position;
+    }
+    final stolenFrom = <String, int>{};
+    for (final c in entered) {
+      final prev = cells[c.id];
+      if (prev?.ownerId == me.uid) continue;
+      if (prev == null) {
+        runNewCells++;
+      } else {
+        runCapturedCells++;
+        stolenFrom[prev.ownerName] = (stolenFrom[prev.ownerName] ?? 0) + 1;
+      }
+      _pendingCells[c.id] = CellOwnership(
+        cellId: c.id,
+        ownerId: me.uid,
+        ownerName: me.name,
+        color: me.color,
+        capturedAt: s.time,
+      );
+    }
+    stolenFrom.forEach((name, n) => _captureEvents.add(CaptureEvent(name, n)));
+    if (_pendingCells.length >= _flushEvery) unawaited(_flush());
+    _updateWatch();
+    notifyListeners();
+  }
+
+  Future<void> _flush() async {
+    final me = player;
+    if (me == null || _pendingCells.isEmpty) return;
+    final batch = Map.of(_pendingCells);
+    try {
+      await repo.claimCells(me, [
+        for (final id in batch.keys) CellId.parse(id),
+      ]);
+      // Gönderilenleri yerel katmandan çıkar; artık sunucu akışında görünürler.
+      for (final id in batch.keys) {
+        if (_pendingCells[id] == batch[id]) _pendingCells.remove(id);
+      }
+      _remoteCells = {..._remoteCells, ...batch};
+    } catch (e) {
+      // Çevrimdışıysa bir sonraki denemede tekrar gönderilir.
+      debugPrint('Fetih gönderilemedi: $e');
+    }
+  }
+
+  /// Koşuyu bitirir ve özetini döner (hiç hareket yoksa null).
+  Future<RunSummary?> stopRun() async {
+    final tracker = _tracker;
+    if (tracker == null) return null;
+    await _runSub?.cancel();
+    _clock?.cancel();
+    _runSub = null;
+    _clock = null;
+    _tracker = null;
+    simulating = false;
+    await _flush();
+
+    final started = tracker.startedAt;
+    RunSummary? summary;
+    if (started != null && tracker.path.length > 1) {
+      summary = RunSummary(
+        id: started.millisecondsSinceEpoch.toString(),
+        startedAt: started,
+        duration: DateTime.now().difference(started),
+        distanceMeters: tracker.distanceMeters,
+        newCells: runNewCells,
+        capturedCells: runCapturedCells,
+        path: tracker.path,
+      );
+      try {
+        await repo.saveRun(uid!, summary);
+      } catch (e) {
+        debugPrint('Koşu kaydedilemedi: $e');
+      }
+    }
+    await refreshPlayer();
+    notifyListeners();
+    return summary;
+  }
+
+  Future<void> refreshPlayer() async {
+    final id = uid;
+    if (id == null) return;
+    try {
+      player = await repo.loadPlayer(id) ?? player;
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  // ---------------- Ayarlar ----------------
+
+  /// Bulunulan konumu gizli bölge yapar (ev konumu herkese görünmesin).
+  Future<void> setPrivacyZoneHere() async {
+    final pos = myPosition ?? await location.currentPosition();
+    if (pos == null) return;
+    privacyZone = PrivacyZone(pos);
+    final prefs = await _prefs;
+    await prefs.setDouble(_kPrivacyLat, pos.latitude);
+    await prefs.setDouble(_kPrivacyLng, pos.longitude);
+    notifyListeners();
+  }
+
+  Future<void> clearPrivacyZone() async {
+    privacyZone = null;
+    final prefs = await _prefs;
+    await prefs.remove(_kPrivacyLat);
+    await prefs.remove(_kPrivacyLng);
+    notifyListeners();
+  }
+
+  void applyProStatus(bool pro) {
+    final p = player;
+    if (p == null || p.isPro == pro) return;
+    player = p.copyWith(isPro: pro);
+    notifyListeners();
+  }
+
+  Future<List<Player>> leaderboard() =>
+      repo.weeklyLeaderboard(isoWeekKey(DateTime.now()));
+
+  Future<List<RunSummary>> runHistory() => repo.loadRuns(uid!);
+
+  @override
+  void dispose() {
+    _cellsSub?.cancel();
+    _runSub?.cancel();
+    _clock?.cancel();
+    _captureEvents.close();
+    super.dispose();
+  }
+}

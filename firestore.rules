@@ -1,0 +1,56 @@
+rules_version = '2';
+
+// Bölge Fethi güvenlik kuralları.
+// Puanlar (totalCells, weeklyCells, weekKey) ve isPro yalnızca Cloud Functions
+// (Admin SDK, kuralları atlar) tarafından yazılır. İstemci bunları değiştiremez.
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isMe(uid) { return signedIn() && request.auth.uid == uid; }
+
+    function validProfile(d) {
+      return d.name is string && d.name.size() >= 3 && d.name.size() <= 20
+          && d.color is int;
+    }
+
+    match /users/{uid} {
+      // Sıralama herkese açık (isim, renk, puan).
+      allow read: if signedIn();
+      allow create: if isMe(uid)
+          && request.resource.data.keys().hasOnly(['name', 'color'])
+          && validProfile(request.resource.data);
+      allow update: if isMe(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'color'])
+          && validProfile(request.resource.data);
+      allow delete: if false;
+
+      match /runs/{runId} {
+        allow read, create: if isMe(uid);
+        allow update, delete: if false;
+      }
+    }
+
+    match /cells/{cellId} {
+      allow read: if signedIn();
+      // Bir hücreyi yalnızca kendi adına fethedebilirsin.
+      allow create, update: if signedIn()
+          && request.resource.data.keys().hasOnly(
+               ['ownerId', 'ownerName', 'color', 'capturedAt', 'region'])
+          && request.resource.data.ownerId == request.auth.uid
+          && request.resource.data.ownerName is string
+          && request.resource.data.color is int
+          && request.resource.data.region is string
+          // Zaman damgası sunucu saatinden en fazla 10 dk sapabilir.
+          && request.resource.data.capturedAt is int
+          && math.abs(request.resource.data.capturedAt - request.time.toMillis()) < 600000
+          && cellId.matches('^-?[0-9]+:-?[0-9]+$');
+      allow delete: if false;
+    }
+
+    // Satın alma jetonu -> kullanıcı eşlemesi (yalnızca sunucu).
+    match /purchases/{token} {
+      allow read, write: if false;
+    }
+  }
+}
