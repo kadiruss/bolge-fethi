@@ -206,3 +206,20 @@ Test vektörleri: `capturePoints(local, sahipsiz) = 12`, `capturePoints(historic
 Test vektörleri: `defensePoints(legendary, L24) = 1250`, `defensePoints(local, sahipsiz değil/kulesiz) = 6` (floor(13/2)).
 
 Sıralamalar: haftalık, tüm zamanlar, klan (haftalık). Ücretsiz oyuncu ilk 10'u ve kendi sırasını görür, Pro ilk 100'ü görür.
+
+## 13. Araç engeli: ortalama hız ve araç soğuması (entegrasyonda eklenecek)
+
+Amaç: Araçla gezerek hücre boyamak ve araçla gelip hemen kuşatma başlatmak işe yaramasın. Uzaktaki bir yapıya (Efes, Piramitler) araçla gidilebilir, ama son kısım yürüyerek ve bekleyerek yapılmalı.
+
+| Kural | Değer |
+|---|---|
+| Hız ölçümü | Tek nokta arası değil, **son 60 sn'lik kayan pencerenin ortalama hızı**. GPS sıçramaları yanlış alarm vermez. |
+| İzin verilen ortalama | ≤ **30 km/s** (yürüyüş ~5, koşu ~10-15, bisiklet ~15-25) |
+| Araç tespiti | 60 sn ortalaması > 30 km/s, **veya** Android Activity Recognition `IN_VEHICLE` (güven ≥ 75), **veya** 60 sn'de ≥ 150 m hareket edilmiş ama adım sayacı 0 ve aktivite `ON_BICYCLE` değil |
+| Araç soğuması | Tespitten sonra **10 dk** boyunca hücre boyama ve kuşatma ping'leri sayılmaz. Arayüzde "🚗 Araçtan indin mi? 9:42 sonra fethe devam" geri sayımı gösterilir. Her yeni tespit sayacı yeniden başlatır. |
+| Sahte konum | Android `isMocked` olan noktalar reddedilir. Play Integrity yayın öncesi eklenecek (yol haritası). |
+| Sunucu | `siegePing`, iki ping arası ortalama hız > 30 km/s ise `tooFast` döner ve `users.vehicleCooldownUntil = now + 10 dk` yazar. Bu süre dolana kadar ping'ler `vehicleCooldown` durumuyla reddedilir. |
+
+Not: Yoğun trafikte araba 15 km/s gidebilir; yalnızca hızla bisikletten ayırt edilemez. Bu yüzden Activity Recognition ve adım tutarlılığı kontrolü de kullanılır. Hiçbir yöntem %100 değildir; katmanlar birlikte caydırır.
+
+`SiegeState`'e `vehicleCooldown` eklenir.
