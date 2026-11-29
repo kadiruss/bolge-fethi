@@ -5,6 +5,19 @@ import 'package:latlong2/latlong.dart';
 import '../core/geo/cell_grid.dart';
 import '../core/models/models.dart';
 
+/// Depo işlemlerinin kullanıcıya gösterilebilir (Türkçe) hatası.
+class GameException implements Exception {
+  const GameException(this.message, {this.code});
+
+  final String message;
+
+  /// Sunucu hata kodu (`failed-precondition` vb.), biliniyorsa.
+  final String? code;
+
+  @override
+  String toString() => message;
+}
+
 /// Oyun verisine erişim. Firestore (çevrimiçi) ve yerel (demo) uygulamaları var.
 abstract class GameRepository {
   /// true: gerçek çok oyunculu (Firebase). false: cihazda demo modu.

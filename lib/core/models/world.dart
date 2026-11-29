@@ -172,6 +172,26 @@ class Siege {
     },
   };
 
+  Siege copyWith({
+    String? attackerUid,
+    Object? attackerClanId = _unset,
+    DateTime? startedAt,
+    DateTime? lastTickAt,
+    int? progressSec,
+    Map<String, DateTime>? participants,
+    Map<String, DateTime>? defenders,
+  }) => Siege(
+    attackerUid: attackerUid ?? this.attackerUid,
+    attackerClanId: identical(attackerClanId, _unset)
+        ? this.attackerClanId
+        : attackerClanId as String?,
+    startedAt: startedAt ?? this.startedAt,
+    lastTickAt: lastTickAt ?? this.lastTickAt,
+    progressSec: progressSec ?? this.progressSec,
+    participants: participants ?? this.participants,
+    defenders: defenders ?? this.defenders,
+  );
+
   static Siege? fromMap(Object? m) {
     if (m is! Map) return null;
     Map<String, DateTime> times(Object? x) => x is Map
@@ -239,6 +259,51 @@ class Landmark {
   int pendingIncome(DateTime now) => incomeSince == null
       ? 0
       : GameRules.income(tier, now.difference(incomeSince!));
+
+  /// Kopya. Boş bırakılabilir alanlar için açıkça `null` verilebilir
+  /// (ör. `copyWith(tower: null)` kuleyi kaldırır).
+  Landmark copyWith({
+    String? name,
+    LatLng? position,
+    LandmarkTier? tier,
+    int? radiusMeters,
+    String? region,
+    String? source,
+    Object? ownerUid = _unset,
+    Object? ownerName = _unset,
+    Object? ownerPhotoUrl = _unset,
+    Object? ownerClanId = _unset,
+    Object? ownerClanTag = _unset,
+    Object? ownerFlag = _unset,
+    Object? capturedAt = _unset,
+    Object? incomeSince = _unset,
+    Object? protectedUntil = _unset,
+    Object? tower = _unset,
+    Object? siege = _unset,
+  }) {
+    T? pick<T>(Object? v, T? current) =>
+        identical(v, _unset) ? current : v as T?;
+    return Landmark(
+      id: id,
+      name: name ?? this.name,
+      position: position ?? this.position,
+      tier: tier ?? this.tier,
+      radiusMeters: radiusMeters ?? this.radiusMeters,
+      region: region ?? this.region,
+      source: source ?? this.source,
+      ownerUid: pick<String>(ownerUid, this.ownerUid),
+      ownerName: pick<String>(ownerName, this.ownerName),
+      ownerPhotoUrl: pick<String>(ownerPhotoUrl, this.ownerPhotoUrl),
+      ownerClanId: pick<String>(ownerClanId, this.ownerClanId),
+      ownerClanTag: pick<String>(ownerClanTag, this.ownerClanTag),
+      ownerFlag: pick<FlagSpec>(ownerFlag, this.ownerFlag),
+      capturedAt: pick<DateTime>(capturedAt, this.capturedAt),
+      incomeSince: pick<DateTime>(incomeSince, this.incomeSince),
+      protectedUntil: pick<DateTime>(protectedUntil, this.protectedUntil),
+      tower: pick<Tower>(tower, this.tower),
+      siege: pick<Siege>(siege, this.siege),
+    );
+  }
 
   Map<String, dynamic> toMap() => {
     'name': name,
@@ -378,6 +443,8 @@ class SiegeStatus {
     'requiredSec': requiredSec,
   };
 }
+
+const Object _unset = Object();
 
 DateTime? _date(Object? v) =>
     v is num ? DateTime.fromMillisecondsSinceEpoch(v.toInt()) : null;
