@@ -10,6 +10,7 @@ import '../core/run/run_tracker.dart';
 import '../data/game_repository.dart';
 import '../data/local_game_repository.dart';
 import '../services/location_service.dart';
+import '../services/motion_service.dart';
 
 /// Ücretsiz renkler.
 const freeColors = <int>[
@@ -49,11 +50,19 @@ class GameController extends ChangeNotifier {
   GameController({
     required this.repo,
     required this.location,
+    this.motion,
     SharedPreferences? prefs,
   }) : _prefsOverride = prefs;
 
   final GameRepository repo;
   final LocationService location;
+
+  /// Araç tespiti için hareket/adım (null: yalnızca ortalama hız).
+  final MotionService? motion;
+  final List<StreamSubscription<Object?>> _motionSubs = [];
+
+  /// Son ölçüm sahte konumdu (arayüz uyarısı için).
+  bool mockDetected = false;
   final SharedPreferences? _prefsOverride;
 
   static const _kPrivacyLat = 'privacy.lat';
@@ -213,6 +222,13 @@ class GameController extends ChangeNotifier {
     final stream = simulate
         ? SimulatedWalk(start!).stream()
         : location.runStream();
+    mockDetected = false;
+    final m = motion;
+    if (!simulate && m != null && await m.ensurePermission()) {
+      _motionSubs
+        ..add(m.motions().listen((h) => _tracker?.addMotion(h)))
+        ..add(m.steps().listen((s) => _tracker?.addSteps(s.$1, s.$2)));
+    }
     _runSub = stream.listen(
       _onSample,
       onError: (Object e) {
@@ -234,7 +250,11 @@ class GameController extends ChangeNotifier {
     if (tracker == null || me == null) return;
     final entered = <CellId>[];
     final result = tracker.add(s, newlyEntered: entered);
-    if (result == SampleResult.accepted || result == SampleResult.started) {
+    mockDetected = result == SampleResult.mocked;
+    if (result == SampleResult.accepted ||
+        result == SampleResult.started ||
+        result == SampleResult.vehicleCooldown ||
+        result == SampleResult.tooFast) {
       myPosition = s.position;
     }
     final stolenFrom = <String, int>{};
@@ -286,6 +306,7 @@ class GameController extends ChangeNotifier {
     if (tracker == null) return null;
     await _runSub?.cancel();
     _clock?.cancel();
+    await _cancelMotion();
     _runSub = null;
     _clock = null;
     _tracker = null;
@@ -357,11 +378,19 @@ class GameController extends ChangeNotifier {
 
   Future<List<RunSummary>> runHistory() => repo.loadRuns(uid!);
 
+  Future<void> _cancelMotion() async {
+    for (final sub in _motionSubs) {
+      await sub.cancel();
+    }
+    _motionSubs.clear();
+  }
+
   @override
   void dispose() {
     _cellsSub?.cancel();
     _runSub?.cancel();
     _clock?.cancel();
+    _cancelMotion();
     _captureEvents.close();
     super.dispose();
   }

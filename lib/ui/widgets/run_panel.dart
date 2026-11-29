@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/models.dart';
+import '../../core/run/run_tracker.dart';
 import '../../state/game_controller.dart';
 
 String formatDuration(Duration d) {
@@ -10,6 +11,12 @@ String formatDuration(Duration d) {
   final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
   return h > 0 ? '$h:$m:$s' : '$m:$s';
 }
+
+String _vehicleReason(VehicleReason? r) => switch (r) {
+  VehicleReason.activityRecognition => 'Araçta olduğun algılandı.',
+  VehicleReason.noSteps => 'Adım atmadan ilerliyorsun (araç?).',
+  _ => 'Ortalama hızın 30 km/s üstünde.',
+};
 
 String formatKm(double meters) => '${(meters / 1000).toStringAsFixed(2)} km';
 
@@ -75,11 +82,22 @@ class RunPanel extends StatelessWidget {
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (tracker.vehicleSuspected)
+                    if (tracker.inCooldown(DateTime.now()))
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text(
-                          '🚗 Çok hızlısın! Araçla gidilen yollar sayılmaz.',
+                          '🚗 ${_vehicleReason(tracker.lastVehicleReason)} '
+                          '${formatDuration(tracker.cooldownRemaining(DateTime.now()))} '
+                          'sonra fethe devam.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: theme.colorScheme.error),
+                        ),
+                      ),
+                    if (game.mockDetected)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          '⚠️ Sahte konum algılandı. Konum uygulamasını kapat.',
                           style: TextStyle(color: theme.colorScheme.error),
                         ),
                       ),

@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Koşu sırasında konum (uygulama açıkken başlatılan ön plan servisi). -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -8,6 +9,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="com.android.vending.BILLING" />
+    <!-- Araç tespiti: hareket algılama + adım sayacı (DESIGN §13). -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <!-- activity_recognition_flutter'ın "health" ön plan servisini kullanmıyoruz
+         (runForegroundService: false); Play'de ek beyan gerekmesin diye kaldır. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" tools:node="remove" />
 
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <application
@@ -42,6 +48,9 @@
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="ca-app-pub-3940256099942544~3347511713" />
+        <service
+            android:name="dk.carp.activity_recognition_flutter.ForegroundService"
+            tools:node="remove" />
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

@@ -75,26 +75,159 @@ void main() {
       expect(tr.visitedCells.length, greaterThanOrEqualTo(3));
     });
 
-    test('araç hızı sayılmaz ve uyarı verir', () {
+    test('araç: hız sayılmaz, 10 dk soğuma, sonra kaldığı yerden devam', () {
       final tr = RunTracker()..add(GpsSample(kadikoy, t0));
       var p = kadikoy;
+      final results = <SampleResult>[];
       for (var i = 1; i <= 3; i++) {
         p = north(p, 200); // 200 m / 10 sn = 72 km/s
-        expect(
-          tr.add(GpsSample(p, t0.add(Duration(seconds: 10 * i)))),
-          SampleResult.tooFast,
-        );
+        results.add(tr.add(GpsSample(p, t0.add(Duration(seconds: 10 * i)))));
       }
+      expect(results.first, SampleResult.tooFast);
+      expect(results.skip(1), everyElement(SampleResult.vehicleCooldown));
       expect(tr.vehicleSuspected, isTrue);
+      expect(tr.lastVehicleReason, VehicleReason.averageSpeed);
       expect(tr.distanceMeters, 0);
       expect(tr.visitedCells.length, 1);
-      // Yürümeye dönünce kaldığı yerden devam eder (araç yolu çizilmez).
-      expect(
-        tr.add(GpsSample(north(p, 30), t0.add(const Duration(seconds: 60)))),
-        SampleResult.accepted,
-      );
+
+      // Araçtan inip yürüse de 10 dk dolmadan sayılmaz.
+      final t1 = t0.add(const Duration(minutes: 5));
+      expect(tr.add(GpsSample(north(p, 30), t1)), SampleResult.vehicleCooldown);
+      expect(tr.cooldownRemaining(t1).inMinutes, inInclusiveRange(4, 5));
+
+      // Soğuma bitti: son noktadan devam (araç yolu çizilmez).
+      p = north(p, 30);
+      final t2 = t0.add(const Duration(minutes: 11));
+      expect(tr.add(GpsSample(north(p, 30), t2)), SampleResult.accepted);
       expect(tr.vehicleSuspected, isFalse);
       expect(tr.distanceMeters, closeTo(30, 2));
+    });
+
+    test(
+      'şehir içi araba (~36 km/s, anlık hız hep 50 altı) ortalamadan yakalanır',
+      () {
+        final tr = RunTracker()..add(GpsSample(kadikoy, t0));
+        var p = kadikoy;
+        final steps = [60.0, 60.0, 120.0, 120.0, 120.0, 120.0]; // 600 m / 60 sn
+        for (var i = 0; i < steps.length; i++) {
+          p = north(p, steps[i]);
+          tr.add(GpsSample(p, t0.add(Duration(seconds: 10 * (i + 1)))));
+        }
+        expect(tr.vehicleSuspected, isTrue);
+        expect(tr.lastVehicleReason, VehicleReason.averageSpeed);
+      },
+    );
+
+    test('yoğun trafik (~22 km/s) hızdan geçer ama adım kontrolü yakalar', () {
+      final steps = [5.0, 5.0, 120.0, 120.0, 5.0, 120.0]; // 375 m / 60 sn
+      RunTracker drive({required bool withPedometer}) {
+        final tr = RunTracker()..add(GpsSample(kadikoy, t0));
+        var p = kadikoy;
+        if (withPedometer) tr.addSteps(500, t0);
+        for (var i = 0; i < steps.length; i++) {
+          final t = t0.add(Duration(seconds: 10 * (i + 1)));
+          if (withPedometer) tr.addSteps(500, t);
+          p = north(p, steps[i]);
+          tr.add(GpsSample(p, t));
+        }
+        return tr;
+      }
+
+      // Yalnızca hızla ayırt edilemez (DESIGN §13 notu).
+      expect(drive(withPedometer: false).vehicleSuspected, isFalse);
+      final caught = drive(withPedometer: true);
+      expect(caught.vehicleSuspected, isTrue);
+      expect(caught.lastVehicleReason, VehicleReason.noSteps);
+    });
+
+    test('tek GPS sıçraması (pencere doluyken) yanlış alarm vermez', () {
+      final tr = RunTracker()..add(GpsSample(kadikoy, t0));
+      var p = kadikoy;
+      // 50 sn yürüyüş (~5 km/s)
+      for (var i = 1; i <= 5; i++) {
+        p = north(p, 14);
+        tr.add(GpsSample(p, t0.add(Duration(seconds: 10 * i))));
+      }
+      // 10 sn'de 40 m sıçrama (anlık 14 km/s değil ama ani) + geri dönüş
+      p = north(p, 40);
+      final r = tr.add(GpsSample(p, t0.add(const Duration(seconds: 60))));
+      expect(r, SampleResult.accepted);
+      expect(tr.vehicleSuspected, isFalse);
+    });
+
+    test('bisiklet (~25 km/s) serbest', () {
+      final tr = RunTracker()..add(GpsSample(kadikoy, t0));
+      var p = kadikoy;
+      for (var i = 1; i <= 12; i++) {
+        p = north(p, 70); // 70 m / 10 sn = 25.2 km/s
+        expect(
+          tr.add(GpsSample(p, t0.add(Duration(seconds: 10 * i)))),
+          SampleResult.accepted,
+        );
+      }
+      expect(tr.distanceMeters, closeTo(840, 5));
+    });
+
+    test('hareket algılama IN_VEHICLE (güven ≥ 75) soğuma başlatır', () {
+      final tr = RunTracker()..add(GpsSample(kadikoy, t0));
+      tr.addMotion(MotionHint(MotionKind.inVehicle, 60, t0));
+      expect(tr.inCooldown(t0), isFalse); // düşük güven
+      tr.addMotion(MotionHint(MotionKind.inVehicle, 90, t0));
+      expect(tr.inCooldown(t0), isTrue);
+      expect(tr.lastVehicleReason, VehicleReason.activityRecognition);
+      expect(
+        tr.add(
+          GpsSample(north(kadikoy, 20), t0.add(const Duration(seconds: 20))),
+        ),
+        SampleResult.vehicleCooldown,
+      );
+    });
+
+    test('adım yok ama hareket var → araç; bisiklette değil', () {
+      RunTracker build({MotionKind? motion}) {
+        final tr = RunTracker()..add(GpsSample(kadikoy, t0));
+        if (motion != null) tr.addMotion(MotionHint(motion, 90, t0));
+        var p = kadikoy;
+        for (var i = 0; i <= 6; i++) {
+          tr.addSteps(1000, t0.add(Duration(seconds: 10 * i))); // adım artmıyor
+          if (i == 0) continue;
+          p = north(p, 40); // 40 m / 10 sn = 14.4 km/s (hız sınırının altında)
+          tr.add(GpsSample(p, t0.add(Duration(seconds: 10 * i))));
+        }
+        return tr;
+      }
+
+      final car = build();
+      expect(car.vehicleSuspected, isTrue);
+      expect(car.lastVehicleReason, VehicleReason.noSteps);
+
+      final bike = build(motion: MotionKind.onBicycle);
+      expect(bike.vehicleSuspected, isFalse);
+    });
+
+    test('adım sayacı yoksa adım kontrolü devre dışı', () {
+      final tr = RunTracker()..add(GpsSample(kadikoy, t0));
+      var p = kadikoy;
+      for (var i = 1; i <= 8; i++) {
+        p = north(p, 40);
+        tr.add(GpsSample(p, t0.add(Duration(seconds: 10 * i))));
+      }
+      expect(tr.vehicleSuspected, isFalse);
+    });
+
+    test('sahte konum reddedilir', () {
+      final tr = RunTracker()..add(GpsSample(kadikoy, t0));
+      expect(
+        tr.add(
+          GpsSample(
+            north(kadikoy, 50),
+            t0.add(const Duration(seconds: 30)),
+            isMocked: true,
+          ),
+        ),
+        SampleResult.mocked,
+      );
+      expect(tr.distanceMeters, 0);
     });
 
     test('kötü doğruluk ve titreme yok sayılır', () {

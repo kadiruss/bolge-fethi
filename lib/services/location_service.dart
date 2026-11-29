@@ -61,6 +61,7 @@ class LocationService {
           LatLng(p.latitude, p.longitude),
           p.timestamp,
           accuracyMeters: p.accuracy,
+          isMocked: p.isMocked,
         ),
       );
 

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'data/game_repository.dart';
 import 'services/ads_service.dart';
 import 'services/location_service.dart';
+import 'services/motion_service.dart';
 import 'services/subscription_service.dart';
 import 'state/game_controller.dart';
 import 'state/world_controller.dart';
@@ -36,7 +37,12 @@ class _BolgeFethiAppState extends State<BolgeFethiApp> {
   void initState() {
     super.initState();
     final location = widget.location ?? LocationService();
-    game = GameController(repo: widget.repo, location: location)..init();
+    game = GameController(
+      repo: widget.repo,
+      location: location,
+      // Testlerde sahte konum verilince hareket sensörleri kullanılmaz.
+      motion: widget.location == null ? MotionService() : null,
+    )..init();
     world = WorldController(repo: widget.repo, location: location);
     game.addListener(_maybeInitWorld);
     subscriptions = SubscriptionService(
