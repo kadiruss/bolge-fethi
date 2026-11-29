@@ -6,6 +6,7 @@ import 'services/ads_service.dart';
 import 'services/location_service.dart';
 import 'services/subscription_service.dart';
 import 'state/game_controller.dart';
+import 'state/world_controller.dart';
 import 'ui/screens/map_screen.dart';
 import 'ui/screens/profile_setup_screen.dart';
 
@@ -26,16 +27,18 @@ class BolgeFethiApp extends StatefulWidget {
 
 class _BolgeFethiAppState extends State<BolgeFethiApp> {
   late final GameController game;
+  late final WorldController world;
   late final SubscriptionService subscriptions;
   late final AdsService ads = widget.ads ?? AdsService();
+  String? _worldUid;
 
   @override
   void initState() {
     super.initState();
-    game = GameController(
-      repo: widget.repo,
-      location: widget.location ?? LocationService(),
-    )..init();
+    final location = widget.location ?? LocationService();
+    game = GameController(repo: widget.repo, location: location)..init();
+    world = WorldController(repo: widget.repo, location: location);
+    game.addListener(_maybeInitWorld);
     subscriptions = SubscriptionService(
       verify: (productId, token) => widget.repo.verifyProPurchase(
         productId: productId,
@@ -47,8 +50,23 @@ class _BolgeFethiAppState extends State<BolgeFethiApp> {
     ads.init();
   }
 
+  /// Oturum açılınca dünya katmanını bir kez başlatır. Başarısız olursa
+  /// (sunucu yok, henüz hazır değil) v1 hücre/koşu akışı çalışmaya devam eder.
+  Future<void> _maybeInitWorld() async {
+    final uid = game.uid;
+    if (uid == null || uid == _worldUid) return;
+    _worldUid = uid;
+    try {
+      await world.init(uid);
+    } catch (e) {
+      debugPrint('Dünya katmanı başlatılamadı: $e');
+    }
+  }
+
   @override
   void dispose() {
+    game.removeListener(_maybeInitWorld);
+    world.dispose();
     game.dispose();
     subscriptions.dispose();
     super.dispose();
@@ -59,6 +77,7 @@ class _BolgeFethiAppState extends State<BolgeFethiApp> {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: game),
+        ChangeNotifierProvider.value(value: world),
         Provider.value(value: subscriptions),
         Provider.value(value: ads),
       ],

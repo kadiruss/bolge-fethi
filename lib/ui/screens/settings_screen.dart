@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../state/game_controller.dart';
+import '../widgets/profile_identity.dart';
+import 'clan_screen.dart';
 import 'profile_setup_screen.dart';
 import 'pro_screen.dart';
 
@@ -15,6 +17,10 @@ class SettingsScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('Ayarlar')),
       body: ListView(
         children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: ProfileIdentityCard(),
+          ),
           ListTile(
             leading: CircleAvatar(backgroundColor: Color(game.player!.color)),
             title: Text(game.player!.name),
@@ -25,6 +31,12 @@ class SettingsScreen extends StatelessWidget {
                 builder: (_) => const ProfileSetupScreen(editing: true),
               ),
             ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.groups_outlined),
+            title: const Text('Klan'),
+            subtitle: const Text('Klan kur, davet koduyla katıl'),
+            onTap: () => ClanScreen.open(context),
           ),
           const Divider(),
           ListTile(

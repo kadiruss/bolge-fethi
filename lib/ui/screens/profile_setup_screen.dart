@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../state/game_controller.dart';
 import '../widgets/color_picker.dart';
+import '../widgets/profile_identity.dart';
 
 /// İlk açılışta ve ayarlarda: fatih adı ve bölge rengi seçimi.
 class ProfileSetupScreen extends StatefulWidget {
@@ -68,6 +69,10 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                 style: theme.textTheme.bodyLarge,
               ),
               const SizedBox(height: 32),
+            ],
+            if (widget.editing) ...[
+              const ProfileIdentityCard(),
+              const SizedBox(height: 24),
             ],
             TextField(
               controller: _name,

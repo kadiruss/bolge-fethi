@@ -38,9 +38,20 @@ class ProScreen extends StatefulWidget {
       'Sıralamada ve profilinde altın rozet.',
     ),
     (
+      Icons.savings,
+      '+%25 altın geliri',
+      'Simge yapılarından her saat daha fazla altın.',
+    ),
+    (Icons.fort, '6 kule hakkı (ücretsiz 3)', 'Daha çok yapıyı kuleyle koru.'),
+    (
       Icons.groups,
-      'Klanlar (yakında)',
-      'Arkadaşlarınla takım kur, şehri birlikte fethet.',
+      'Klan kurma',
+      'Arkadaşlarınla klan kur, şehri birlikte fethet.',
+    ),
+    (
+      Icons.flag,
+      'Özel bayrak desen ve amblemleri',
+      'Haç, ok, çizgili, dörtlü desenler ve kartal, aslan gibi amblemler.',
     ),
   ];
 
