@@ -1,0 +1,7 @@
+{
+  "storage": { "rules": "storage.rules.copy" },
+  "emulators": {
+    "storage": { "host": "127.0.0.1", "port": 9199 },
+    "ui": { "enabled": false }
+  }
+}

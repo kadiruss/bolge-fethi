@@ -1,5 +1,4 @@
-import { initializeApp } from "firebase-admin/app";
-import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import { FieldValue } from "firebase-admin/firestore";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { onMessagePublished } from "firebase-functions/v2/pubsub";
@@ -7,9 +6,23 @@ import { defineString } from "firebase-functions/params";
 import { logger } from "firebase-functions";
 import { google } from "googleapis";
 import { isEntitled, isoWeekKey } from "./week";
+import { db as getDb } from "./admin";
 
-initializeApp();
-const db = getFirestore();
+const db = getDb();
+
+// ---------------------------------------------------------------------------
+// v2: simge yapılar, kuşatma, ekonomi, klanlar, profil (docs/DESIGN.md)
+// ---------------------------------------------------------------------------
+export {
+  siegePing,
+  buildTower,
+  collectIncome,
+  claimRunReward,
+  landmarksInArea,
+  seedLegendary,
+} from "./fn_game";
+export { createClan, joinClan, leaveClan } from "./fn_clans";
+export { onAvatarUploaded, reportUser, onReportCreated, onUserProfileChanged } from "./fn_profile";
 
 const packageName = defineString("PLAY_PACKAGE_NAME", {
   default: "com.bolgefethi.bolge_fethi",

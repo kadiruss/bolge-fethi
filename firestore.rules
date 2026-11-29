@@ -1,7 +1,8 @@
 rules_version = '2';
 
 // Bölge Fethi güvenlik kuralları.
-// Puanlar (totalCells, weeklyCells, weekKey) ve isPro yalnızca Cloud Functions
+// Puanlar (totalCells, weeklyCells, weekKey), isPro, coins, clanId/clanTag,
+// photoUrl/photoHidden ve tüm simge yapı/klan verisi yalnızca Cloud Functions
 // (Admin SDK, kuralları atlar) tarafından yazılır. İstemci bunları değiştiremez.
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -9,26 +10,70 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function isMe(uid) { return signedIn() && request.auth.uid == uid; }
 
-    function validProfile(d) {
-      return d.name is string && d.name.size() >= 3 && d.name.size() <= 20
-          && d.color is int;
+    // İstemcinin yazabildiği profil alanları (DESIGN §9).
+    function clientProfileKeys() { return ['name', 'color', 'flag', 'fcmToken']; }
+
+    function validName(d) {
+      return d.name is string && d.name.size() >= 3 && d.name.size() <= 20;
+    }
+
+    // DESIGN §7: desen + tam 3 ARGB renk + amblem. Pro desen/amblemler yalnızca Pro.
+    function validFlag(f, isPro) {
+      return f is map
+          && f.keys().hasAll(['pattern', 'colors', 'emblem'])
+          && f.keys().hasOnly(['pattern', 'colors', 'emblem'])
+          && f.pattern is string
+          && (f.pattern in ['solid', 'horizontal', 'vertical', 'diagonal']
+              || (isPro && f.pattern in ['cross', 'chevron', 'stripes', 'quarters']))
+          && f.colors is list && f.colors.size() == 3
+          && f.colors[0] is int && f.colors[1] is int && f.colors[2] is int
+          && f.emblem is string
+          && (f.emblem in ['none', 'star', 'crescent', 'sun', 'bolt', 'crown', 'shield', 'wolf']
+              || (isPro && f.emblem in ['eagle', 'lion', 'tree', 'mountain', 'wave', 'fire', 'anchor', 'heart']));
+    }
+
+    function validToken(t) {
+      return t == null || (t is string && t.size() <= 4096);
     }
 
     match /users/{uid} {
       // Sıralama herkese açık (isim, renk, puan).
       allow read: if signedIn();
       allow create: if isMe(uid)
-          && request.resource.data.keys().hasOnly(['name', 'color'])
-          && validProfile(request.resource.data);
+          && request.resource.data.keys().hasOnly(clientProfileKeys())
+          && validName(request.resource.data)
+          && request.resource.data.color is int
+          && (!('flag' in request.resource.data) || validFlag(request.resource.data.flag, false))
+          && (!('fcmToken' in request.resource.data) || validToken(request.resource.data.fcmToken));
       allow update: if isMe(uid)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'color'])
-          && validProfile(request.resource.data);
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(clientProfileKeys())
+          && validName(request.resource.data)
+          && request.resource.data.color is int
+          // Yalnızca değişen bayrak doğrulanır (Pro bitince eski bayrak isim değişikliğini engellemesin).
+          && (!('flag' in request.resource.data.diff(resource.data).affectedKeys())
+              || validFlag(request.resource.data.flag, resource.data.get('isPro', false) == true))
+          && (!('fcmToken' in request.resource.data) || validToken(request.resource.data.fcmToken));
       allow delete: if false;
 
       match /runs/{runId} {
-        allow read, create: if isMe(uid);
+        allow read: if isMe(uid);
+        // Ödül alanlarını yalnızca sunucu yazar (claimRunReward).
+        allow create: if isMe(uid)
+            && !request.resource.data.keys().hasAny(['rewardClaimed', 'reward', 'rewardClaimedAt']);
         allow update, delete: if false;
       }
+
+      // Engellenen oyuncular (yalnızca sahibi).
+      match /blocked/{otherUid} {
+        allow read, delete: if isMe(uid);
+        allow create, update: if isMe(uid) && otherUid != uid
+            && request.resource.data.size() <= 5;
+      }
+    }
+
+    // Sunucuya özel oyuncu durumu (son konum vb.). İstemci erişemez.
+    match /userPrivate/{uid} {
+      allow read, write: if false;
     }
 
     match /cells/{cellId} {
@@ -46,6 +91,50 @@ service cloud.firestore {
           && math.abs(request.resource.data.capturedAt - request.time.toMillis()) < 600000
           && cellId.matches('^-?[0-9]+:-?[0-9]+$');
       allow delete: if false;
+    }
+
+    // Simge yapılar: yalnızca sunucu yazar, giriş yapan okur.
+    match /landmarks/{id} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /landmarkTiles/{key} {
+      allow read, write: if false;
+    }
+
+    match /clans/{clanId} {
+      allow read: if signedIn();
+      allow write: if false;
+
+      match /members/{memberUid} {
+        allow read: if signedIn();
+        allow write: if false;
+      }
+    }
+
+    // Benzersizlik kayıtları (yalnızca sunucu).
+    match /clanTags/{tag} {
+      allow read, write: if false;
+    }
+    match /clanInvites/{code} {
+      allow read, write: if false;
+    }
+
+    // Şikayet: kendi adına oluşturulur, kimse okuyamaz.
+    match /reports/{reportId} {
+      allow read, update, delete: if false;
+      allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['reporterUid', 'targetUid', 'reason', 'createdAt'])
+          && request.resource.data.keys().hasAll(['reporterUid', 'targetUid', 'reason', 'createdAt'])
+          && request.resource.data.reporterUid == request.auth.uid
+          && request.resource.data.targetUid is string
+          && request.resource.data.targetUid != request.auth.uid
+          && reportId == request.auth.uid + '_' + request.resource.data.targetUid
+          && request.resource.data.reason is string
+          && request.resource.data.reason.size() <= 200
+          && request.resource.data.createdAt is int
+          && math.abs(request.resource.data.createdAt - request.time.toMillis()) < 600000;
     }
 
     // Satın alma jetonu -> kullanıcı eşlemesi (yalnızca sunucu).
