@@ -357,6 +357,13 @@ class _LandmarkSheetState extends State<LandmarkSheet> {
             ),
           ),
         ),
+      // Demo modunda kuşatmayı yürümeden deneyebilmek için (çevrimiçide yok).
+      if (!world.repo.isOnline && !inRange && !sieging)
+        TextButton.icon(
+          onPressed: () => world.simulatePositionAt(l.position),
+          icon: const Icon(Icons.smart_toy_outlined),
+          label: const Text('Demo: yapının yanına git'),
+        ),
     ];
   }
 

@@ -429,7 +429,9 @@ class WorldController extends ChangeNotifier {
     }
     switch (s.state) {
       case SiegeState.captured:
-        _say('🏰 $name artık senin!');
+        // Önce "ele geçirildi" durumunu yayınla: arayüz kutlamayı bundan
+        // gösterir (ayrıca mesaj göndermiyoruz, çift bildirim olmasın).
+        notifyListeners();
         await stopSiege();
       case SiegeState.tooFar:
         if (_tooFarStreak >= maxOutOfRangePings) {

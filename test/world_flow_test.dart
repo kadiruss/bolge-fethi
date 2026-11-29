@@ -119,12 +119,17 @@ void main() {
       expect(world.siegeStatus?.progressSec, 30 * i);
     }
     now = now.add(const Duration(seconds: 30));
+    final seen = <SiegeState?>[];
+    void track() => seen.add(world.siegeStatus?.state);
+    world.addListener(track);
     await world.pingNow();
     await pumpEventQueue();
+    world.removeListener(track);
+    // Arayüz kutlaması için "captured" durumu temizlenmeden önce yayınlanmalı.
+    expect(seen, contains(SiegeState.captured));
     expect(world.isSieging, isFalse);
     expect(world.siegeStatus, isNull);
     await pumpEventQueue();
-    expect(messages.any((m) => m.contains('artık senin')), isTrue);
     expect(lm(repo, clockTowerId).ownerUid, world.uid);
     expect(world.myLandmarks.map((l) => l.id), [clockTowerId]);
     expect(world.isFriendly(world.landmarkById(clockTowerId)!), isTrue);
