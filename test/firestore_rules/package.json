@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "firebase emulators:exec --only firestore --project demo-bolge --config firebase.emulator.json \"node rules.test.mjs\""
+    "test": "npm run test:firestore && npm run test:storage && npm run test:functions",
+    "test:functions": "npm --prefix ../../functions run build && firebase emulators:exec --only firestore --project demo-bolge --config firebase.emulator.json \"node functions.integration.cjs\"",
+    "test:firestore": "firebase emulators:exec --only firestore --project demo-bolge --config firebase.emulator.json \"node rules.test.mjs\"",
+    "test:storage": "node -e \"require('fs').copyFileSync('../../storage.rules','storage.rules.copy')\" && firebase emulators:exec --only storage --project demo-bolge --config firebase.storage.json \"node storage.test.mjs\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.0",

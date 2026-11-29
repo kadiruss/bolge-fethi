@@ -1,0 +1,4 @@
+node_modules/
+# Emülatör proje dizini dışındaki kural dosyasını kabul etmediği için test:storage kopyalar.
+storage.rules.copy
+*.log

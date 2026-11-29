@@ -1,0 +1,19 @@
+rules_version = '2';
+
+// Profil fotoğrafları (DESIGN §8): avatars/{uid}.jpg, JPEG, < 512 KB.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /avatars/{file} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+          && file == request.auth.uid + '.jpg'
+          && request.resource.contentType == 'image/jpeg'
+          && request.resource.size < 512 * 1024;
+      allow delete: if request.auth != null && file == request.auth.uid + '.jpg';
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
