@@ -169,7 +169,7 @@ class _CreateClanScreenState extends State<CreateClanScreen> {
     final n = _name.text.trim().length;
     return n >= 3 &&
         n <= 24 &&
-        RegExp(r'^[A-Z0-9]{2,4}$').hasMatch(_tag.text.trim());
+        RegExp(r'^[A-Z0-9ÇĞİÖŞÜ]{2,4}$').hasMatch(_tag.text.trim());
   }
 
   Future<void> _pickFlag() async {

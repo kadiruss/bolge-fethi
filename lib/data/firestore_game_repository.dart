@@ -401,5 +401,5 @@ class FirestoreGameRepository extends GameRepository {
 
   @override
   Future<void> saveFcmToken(String uid, String token) =>
-      _users.doc(uid).set({'fcmToken': token}, SetOptions(merge: true));
+      _db.collection('userTokens').doc(uid).set({'token': token});
 }

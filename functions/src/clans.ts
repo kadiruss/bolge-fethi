@@ -19,8 +19,9 @@ export function validateClanInput(data: unknown): ClanInput {
   if (name.length < 3 || name.length > 24) {
     throw new RuleError("invalid-argument", "Klan adı 3-24 karakter olmalı.");
   }
-  const tag = typeof d.tag === "string" ? d.tag.trim().toUpperCase() : "";
-  if (!/^[A-Z0-9]{2,4}$/.test(tag)) {
+  const tag = typeof d.tag === "string" ? d.tag.trim().toLocaleUpperCase("tr-TR") : "";
+  // Türkçe büyük harfler de geçerli (ör. "RÜZ"); istemci ve demo ile aynı.
+  if (!/^[A-Z0-9ÇĞİÖŞÜ]{2,4}$/u.test(tag)) {
     throw new RuleError("invalid-argument", "Etiket 2-4 harf/rakam olmalı.");
   }
   // Klan kurmak zaten Pro gerektirir: tüm desen/amblemler serbest.

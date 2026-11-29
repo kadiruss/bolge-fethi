@@ -85,6 +85,10 @@ test("klan girdisi doğrulama", () => {
     tag: "KS1",
     flag,
   });
+  // Türkçe harfler (demo klanı "RÜZ" ile aynı kural); "i" → "İ" (tr-TR).
+  assert.equal(validateClanInput({ name: "Rüzgar", tag: "rüz", flag }).tag, "RÜZ");
+  assert.equal(validateClanInput({ name: "Kılıç", tag: "kılı", flag }).tag, "KILI");
+  assert.equal(validateClanInput({ name: "İzmir", tag: "izm", flag }).tag, "İZM");
   assert.equal(code(() => validateClanInput({ name: "ab", tag: "AB", flag })), "invalid-argument");
   assert.equal(code(() => validateClanInput({ name: "x".repeat(25), tag: "AB", flag })), "invalid-argument");
   assert.equal(code(() => validateClanInput({ name: "Abc", tag: "A", flag })), "invalid-argument");

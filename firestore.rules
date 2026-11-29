@@ -11,7 +11,7 @@ service cloud.firestore {
     function isMe(uid) { return signedIn() && request.auth.uid == uid; }
 
     // İstemcinin yazabildiği profil alanları (DESIGN §9).
-    function clientProfileKeys() { return ['name', 'color', 'flag', 'fcmToken']; }
+    function clientProfileKeys() { return ['name', 'color', 'flag']; }
 
     function validName(d) {
       return d.name is string && d.name.size() >= 3 && d.name.size() <= 20;
@@ -36,6 +36,16 @@ service cloud.firestore {
       return t == null || (t is string && t.size() <= 4096);
     }
 
+    // Bildirim jetonu: herkese açık profilde DEĞİL. Yalnızca sahibi yazar, kimse okuyamaz
+    // (sunucu Admin SDK ile okur).
+    match /userTokens/{uid} {
+      allow create, update: if isMe(uid)
+          && request.resource.data.keys().hasOnly(['token'])
+          && validToken(request.resource.data.token);
+      allow delete: if isMe(uid);
+      allow read: if false;
+    }
+
     match /users/{uid} {
       // Sıralama herkese açık (isim, renk, puan).
       allow read: if signedIn();
@@ -43,16 +53,14 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(clientProfileKeys())
           && validName(request.resource.data)
           && request.resource.data.color is int
-          && (!('flag' in request.resource.data) || validFlag(request.resource.data.flag, false))
-          && (!('fcmToken' in request.resource.data) || validToken(request.resource.data.fcmToken));
+          && (!('flag' in request.resource.data) || validFlag(request.resource.data.flag, false));
       allow update: if isMe(uid)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(clientProfileKeys())
           && validName(request.resource.data)
           && request.resource.data.color is int
           // Yalnızca değişen bayrak doğrulanır (Pro bitince eski bayrak isim değişikliğini engellemesin).
           && (!('flag' in request.resource.data.diff(resource.data).affectedKeys())
-              || validFlag(request.resource.data.flag, resource.data.get('isPro', false) == true))
-          && (!('fcmToken' in request.resource.data) || validToken(request.resource.data.fcmToken));
+              || validFlag(request.resource.data.flag, resource.data.get('isPro', false) == true));
       allow delete: if false;
 
       match /runs/{runId} {

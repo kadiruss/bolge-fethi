@@ -1,5 +1,4 @@
 /** FCM bildirimleri (kuşatma başladı / yapı elden gitti). Asla fırlatmaz. */
-import { FieldValue } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { logger } from "firebase-functions";
 import { db } from "./admin";
@@ -12,8 +11,8 @@ export async function sendSiegeEvents(events: SiegeEvent[]): Promise<void> {
 
 async function sendOne(e: SiegeEvent): Promise<void> {
   try {
-    const ref = db().doc(`users/${e.ownerUid}`);
-    const token = (await ref.get()).get("fcmToken");
+    const ref = db().doc(`userTokens/${e.ownerUid}`);
+    const token = (await ref.get()).get("token");
     if (typeof token !== "string" || !token) return;
     const n = buildNotification(e);
     try {
@@ -28,7 +27,7 @@ async function sendOne(e: SiegeEvent): Promise<void> {
         // Jeton hâlâ aynıysa sil (bu arada yenilenmiş olabilir).
         await db().runTransaction(async (tx) => {
           const snap = await tx.get(ref);
-          if (snap.get("fcmToken") === token) tx.update(ref, { fcmToken: FieldValue.delete() });
+          if (snap.get("token") === token) tx.delete(ref);
         });
       } else {
         logger.warn("FCM gönderilemedi", { uid: e.ownerUid, err: String(err) });

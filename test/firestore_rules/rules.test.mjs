@@ -49,12 +49,16 @@ await t("başkasının koşularını okuma reddedilir", assertFails(getDoc(doc(b
 await t("purchases erişimi reddedilir", assertFails(getDoc(doc(alice, "purchases/x"))));
 
 // --- v2: profil alanları ------------------------------------------------------
-await t("bayrak + fcmToken ile profil oluşturma", assertSucceeds(setDoc(doc(bob, "users/bob"), { name: "Bobby", color: 2, flag: flag(), fcmToken: "tok" })));
+await t("bayrak ile profil oluşturma", assertSucceeds(setDoc(doc(bob, "users/bob"), { name: "Bobby", color: 2, flag: flag() })));
+await t("fcmToken artık herkese açık profile yazılamaz", assertFails(updateDoc(doc(bob, "users/bob"), { fcmToken: "tok" })));
 await t("bayrak güncelleme", assertSucceeds(updateDoc(doc(alice, "users/alice"), { flag: flag({ pattern: "solid", emblem: "wolf" }) })));
-await t("fcmToken güncelleme", assertSucceeds(updateDoc(doc(alice, "users/alice"), { fcmToken: "abc123" })));
-await t("fcmToken null yapılabilir", assertSucceeds(updateDoc(doc(alice, "users/alice"), { fcmToken: null })));
-await t("fcmToken silinebilir", assertSucceeds(updateDoc(doc(alice, "users/alice"), { fcmToken: deleteField() })));
-await t("fcmToken sayı reddedilir", assertFails(updateDoc(doc(alice, "users/alice"), { fcmToken: 5 })));
+await t("jeton kendi userTokens belgesine yazılır", assertSucceeds(setDoc(doc(alice, "userTokens/alice"), { token: "abc123" })));
+await t("başkasının jetonu okunamaz", assertFails(getDoc(doc(bob, "userTokens/alice"))));
+await t("kendi jetonu da okunamaz (yalnızca sunucu)", assertFails(getDoc(doc(alice, "userTokens/alice"))));
+await t("başkası adına jeton yazılamaz", assertFails(setDoc(doc(bob, "userTokens/alice"), { token: "x" })));
+await t("jeton silinebilir", assertSucceeds(deleteDoc(doc(alice, "userTokens/alice"))));
+await t("jeton sayı olamaz", assertFails(setDoc(doc(alice, "userTokens/alice"), { token: 5 })));
+await t("jeton belgesine fazladan alan yazılamaz", assertFails(setDoc(doc(alice, "userTokens/alice"), { token: "a", lat: 1 })));
 await t("2 renkli bayrak reddedilir", assertFails(updateDoc(doc(alice, "users/alice"), { flag: flag({ colors: [1, 2] }) })));
 await t("renk int değilse reddedilir", assertFails(updateDoc(doc(alice, "users/alice"), { flag: flag({ colors: [1, 2, "x"] }) })));
 await t("bayrakta fazladan alan reddedilir", assertFails(updateDoc(doc(alice, "users/alice"), { flag: { ...flag(), size: 9 } })));
