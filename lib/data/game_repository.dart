@@ -41,8 +41,21 @@ abstract class GameRepository {
 
   Future<List<RunSummary>> loadRuns(String uid, {int limit = 50});
 
-  /// Haftalık sıralama (en çok hücre fetheden üstte).
+  /// Haftalık PUAN sıralaması (DESIGN §12). Yalnızca o haftanın kayıtları.
   Future<List<Player>> weeklyLeaderboard(String weekKey, {int limit = 100});
+
+  /// Tüm zamanlar puan sıralaması.
+  Future<List<Player>> allTimeLeaderboard({int limit = 100}) =>
+      throw UnimplementedError();
+
+  /// Klanların haftalık puan sıralaması.
+  Future<List<Clan>> clanLeaderboard(String weekKey, {int limit = 100}) =>
+      throw UnimplementedError();
+
+  /// Oyuncunun sırası (1'den başlar). [weekKey] null ise tüm zamanlar.
+  /// Puanı 0 ise null.
+  Future<int?> rankOf(Player p, {String? weekKey}) =>
+      throw UnimplementedError();
 
   /// Pro aboneliği satın alma doğrulaması. Sunucu doğrularsa true döner.
   Future<bool> verifyProPurchase({

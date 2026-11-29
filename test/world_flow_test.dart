@@ -321,9 +321,13 @@ void main() {
       world.simulatePositionAt(target.position);
       await world.pingNow();
       expect(world.siegeStatus?.state, SiegeState.tooFast);
-      expect((await lastMessage()), contains('hızlı'));
-      // Yürüyerek gelince kabul edilir.
-      now = now.add(const Duration(minutes: 10));
+      expect((await lastMessage()), contains('Araç'));
+      // DESIGN §13: 10 dk araç soğuması; arada doğru yerden bile sayılmaz.
+      now = now.add(const Duration(minutes: 5));
+      await world.pingNow();
+      expect(world.siegeStatus?.state, SiegeState.vehicleCooldown);
+      // Soğuma bitince yürüyerek gelen kabul edilir.
+      now = now.add(const Duration(minutes: 5));
       await world.pingNow();
       expect(world.siegeStatus?.state, SiegeState.capturing);
       // Uzaklaş: 3 ping menzil dışı → durur

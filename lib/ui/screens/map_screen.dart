@@ -11,6 +11,7 @@ import '../../core/models/models.dart';
 import '../../services/location_service.dart';
 import '../../state/game_controller.dart';
 import '../../state/world_controller.dart';
+import '../ui_utils.dart';
 import '../widgets/banner_ad_slot.dart';
 import '../widgets/flag_widget.dart';
 import '../widgets/landmark_sheet.dart';
@@ -486,6 +487,8 @@ class _ScoreTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final week = isoWeekKey(DateTime.now());
+    final live =
+        context.select<WorldController, Player?>((w) => w.me) ?? player;
     return Row(
       children: [
         CircleAvatar(radius: 10, backgroundColor: Color(player.color)),
@@ -496,7 +499,9 @@ class _ScoreTitle extends StatelessWidget {
             children: [
               Text(player.name, overflow: TextOverflow.ellipsis),
               Text(
-                '${player.totalCells} hücre · bu hafta ${player.weeklyScore(week)}',
+                // Puanlar sunucudan canlı gelir (WorldController.me).
+                '${formatCoins(live.weeklyPointsFor(week))} puan bu hafta · '
+                '${player.totalCells} hücre',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],

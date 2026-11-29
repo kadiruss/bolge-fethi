@@ -364,6 +364,8 @@ class Clan {
     required this.leaderUid,
     required this.memberCount,
     required this.inviteCode,
+    this.weeklyScore = 0,
+    this.scoreWeek = '',
   });
 
   final String id;
@@ -374,6 +376,12 @@ class Clan {
   final int memberCount;
   final String inviteCode;
 
+  /// Üyelerin [scoreWeek] haftasındaki toplam puanı (sunucu yazar).
+  final int weeklyScore;
+  final String scoreWeek;
+
+  int weeklyPointsFor(String week) => scoreWeek == week ? weeklyScore : 0;
+
   Map<String, dynamic> toMap() => {
     'name': name,
     'tag': tag,
@@ -381,6 +389,8 @@ class Clan {
     'leaderUid': leaderUid,
     'memberCount': memberCount,
     'inviteCode': inviteCode,
+    'weeklyScore': weeklyScore,
+    'scoreWeek': scoreWeek,
   };
 
   factory Clan.fromMap(String id, Map<String, dynamic> m) => Clan(
@@ -391,6 +401,8 @@ class Clan {
     leaderUid: m['leaderUid'] as String,
     memberCount: (m['memberCount'] as num?)?.toInt() ?? 1,
     inviteCode: m['inviteCode'] as String? ?? '',
+    weeklyScore: (m['weeklyScore'] as num?)?.toInt() ?? 0,
+    scoreWeek: m['scoreWeek'] as String? ?? '',
   );
 }
 
@@ -403,7 +415,10 @@ enum SiegeState {
   tooFar,
   tooFast,
   protected,
-  ownLandmark;
+  ownLandmark,
+
+  /// DESIGN §13: araç tespit edildi, 10 dk ping'ler sayılmaz.
+  vehicleCooldown;
 
   static SiegeState parse(String? s) =>
       SiegeState.values.firstWhere((v) => v.name == s, orElse: () => tooFar);

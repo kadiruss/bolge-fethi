@@ -144,11 +144,45 @@ class FirestoreGameRepository extends GameRepository {
     int limit = 100,
   }) async {
     final snap = await _users
-        .where('weekKey', isEqualTo: weekKey)
-        .orderBy('weeklyCells', descending: true)
+        .where('scoreWeek', isEqualTo: weekKey)
+        .orderBy('weeklyScore', descending: true)
         .limit(limit)
         .get();
     return [for (final d in snap.docs) Player.fromMap(d.id, d.data())];
+  }
+
+  @override
+  Future<List<Player>> allTimeLeaderboard({int limit = 100}) async {
+    final snap = await _users
+        .orderBy('score', descending: true)
+        .limit(limit)
+        .get();
+    return [for (final d in snap.docs) Player.fromMap(d.id, d.data())];
+  }
+
+  @override
+  Future<List<Clan>> clanLeaderboard(String weekKey, {int limit = 100}) async {
+    final snap = await _db
+        .collection('clans')
+        .where('scoreWeek', isEqualTo: weekKey)
+        .orderBy('weeklyScore', descending: true)
+        .limit(limit)
+        .get();
+    return [for (final d in snap.docs) Clan.fromMap(d.id, d.data())];
+  }
+
+  @override
+  Future<int?> rankOf(Player p, {String? weekKey}) async {
+    final points = weekKey == null ? p.score : p.weeklyPointsFor(weekKey);
+    if (points <= 0) return null;
+    // Sıra = benden yüksek puanlı oyuncu sayısı + 1 (sunucu tarafı sayım).
+    final query = weekKey == null
+        ? _users.where('score', isGreaterThan: points)
+        : _users
+              .where('scoreWeek', isEqualTo: weekKey)
+              .where('weeklyScore', isGreaterThan: points);
+    final agg = await query.count().get();
+    return (agg.count ?? 0) + 1;
   }
 
   @override

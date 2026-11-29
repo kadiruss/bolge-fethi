@@ -442,7 +442,14 @@ class WorldController extends ChangeNotifier {
         }
       case SiegeState.tooFast:
         if (changed) {
-          _say('Çok hızlı hareket ediyorsun; araçtayken kuşatma sayılmaz.');
+          _say(
+            '🚗 Araç hızı algılandı: 10 dakika boyunca kuşatma sayılmaz. '
+            'Araçtan inip yürüyerek gel.',
+          );
+        }
+      case SiegeState.vehicleCooldown:
+        if (changed) {
+          _say('🚗 Araç soğuması sürüyor; biraz sonra tekrar dene.');
         }
       case SiegeState.protected:
         _say('$name yeni ele geçirildi, koruma süresi bitmeden kuşatılamaz.');

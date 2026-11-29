@@ -21,6 +21,9 @@ class Player {
     this.flag,
     this.photoUrl,
     this.photoHidden = false,
+    this.score = 0,
+    this.weeklyPoints = 0,
+    this.scoreWeek = '',
   });
 
   final String uid;
@@ -47,6 +50,15 @@ class Player {
 
   /// 3+ şikayet sonrası fotoğraf gizlenir.
   final bool photoHidden;
+
+  /// DESIGN §12 puanları (yalnızca sunucu yazar). Firestore: `score`,
+  /// `weeklyScore`, `scoreWeek`.
+  final int score;
+  final int weeklyPoints;
+  final String scoreWeek;
+
+  /// Bu haftanın puanı; kayıt eski haftaya aitse 0.
+  int weeklyPointsFor(String week) => scoreWeek == week ? weeklyPoints : 0;
 
   /// Gösterilecek fotoğraf (gizlenmişse null).
   String? get visiblePhotoUrl => photoHidden ? null : photoUrl;
@@ -75,6 +87,9 @@ class Player {
     FlagSpec? flag,
     Object? photoUrl = _unset,
     bool? photoHidden,
+    int? score,
+    int? weeklyPoints,
+    String? scoreWeek,
   }) => Player(
     uid: uid,
     name: name ?? this.name,
@@ -90,6 +105,9 @@ class Player {
     flag: flag ?? this.flag,
     photoUrl: identical(photoUrl, _unset) ? this.photoUrl : photoUrl as String?,
     photoHidden: photoHidden ?? this.photoHidden,
+    score: score ?? this.score,
+    weeklyPoints: weeklyPoints ?? this.weeklyPoints,
+    scoreWeek: scoreWeek ?? this.scoreWeek,
   );
 
   Map<String, dynamic> toMap() => {
@@ -106,6 +124,9 @@ class Player {
     'flag': flag?.toMap(),
     'photoUrl': photoUrl,
     'photoHidden': photoHidden,
+    'score': score,
+    'weeklyScore': weeklyPoints,
+    'scoreWeek': scoreWeek,
   };
 
   factory Player.fromMap(String uid, Map<String, dynamic> m) => Player(
@@ -123,6 +144,9 @@ class Player {
     flag: FlagSpec.fromMap(m['flag']),
     photoUrl: m['photoUrl'] as String?,
     photoHidden: m['photoHidden'] as bool? ?? false,
+    score: (m['score'] as num?)?.toInt() ?? 0,
+    weeklyPoints: (m['weeklyScore'] as num?)?.toInt() ?? 0,
+    scoreWeek: m['scoreWeek'] as String? ?? '',
   );
 }
 

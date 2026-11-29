@@ -29,7 +29,15 @@ void main() {
           (_) async => tmp.path,
         );
     final prefs = await SharedPreferences.getInstance();
-    var now = DateTime(2026, 11, 29, 10);
+    // Sıralama ekranı gerçek saatin haftasını gösterir: test saatini bu
+    // haftanın çarşambası öğlene sabitle (hafta sınırını aşmasın).
+    final real = DateTime.now();
+    var now = DateTime(
+      real.year,
+      real.month,
+      real.day - (real.weekday - 3),
+      12,
+    );
     final repo = LocalGameRepository(prefs: prefs, clock: () => now);
     const start = LatLng(40.9900, 29.0270);
 
@@ -96,6 +104,18 @@ void main() {
     await settle(tester);
     expect(collected, greaterThan(0));
     expect(world.me!.coins, before + collected);
+
+    // Sıralama: haftalık sekmede puanımla varım; klan sekmesi açılır.
+    await tester.tap(find.byTooltip('Sıralama'));
+    await settle(tester);
+    expect(find.textContaining('Entegre Fatih (sen)'), findsOneWidget);
+    expect(find.textContaining('puan'), findsWidgets);
+    await tester.tap(find.text('Tüm zamanlar'));
+    await settle(tester);
+    expect(find.textContaining('Entegre Fatih (sen)'), findsOneWidget);
+    await tester.tap(find.text('Klanlar'));
+    await settle(tester);
+    expect(find.text('Üyelerin bu haftaki toplam puanı'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await settle(tester);

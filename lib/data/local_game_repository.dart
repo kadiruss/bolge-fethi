@@ -85,6 +85,9 @@ class LocalGameRepository extends GameRepository {
   Map<String, dynamic> _runReward = {};
   LatLng? _lastPos;
   DateTime? _lastPosAt;
+
+  /// DESIGN §13: sunucudaki `vehicleCooldownUntil` karşılığı.
+  DateTime? _vehicleCooldownUntil;
   Future<void>? _v2Loaded;
   late final SiegeEngine _siege = SiegeEngine(clock: clock);
 
@@ -145,6 +148,59 @@ class LocalGameRepository extends GameRepository {
     _playerChanges.add(null);
   }
 
+  /// DESIGN §12: sunucudaki `addScore` karşılığı (oyuncu + klanı, haftalık sıfırlama).
+  Future<void> _addScore(int points) async {
+    final me = _player;
+    if (me == null || points <= 0) return;
+    final week = isoWeekKey(clock());
+    await _storePlayer(
+      me.copyWith(
+        score: me.score + points,
+        weeklyPoints: me.weeklyPointsFor(week) + points,
+        scoreWeek: week,
+      ),
+    );
+    final clan = me.clanId == null ? null : _clans[me.clanId];
+    if (clan != null) {
+      final prev = clan['scoreWeek'] == week
+          ? (clan['weeklyScore'] as num? ?? 0).toInt()
+          : 0;
+      clan['weeklyScore'] = prev + points;
+      clan['scoreWeek'] = week;
+      await _persistClans();
+    }
+  }
+
+  /// Demo botlarının bu haftaki puanı: hücreleri + sahip oldukları yapılar.
+  int _botWeeklyPoints(String uid) {
+    final cells = _cells.values.where((o) => o.ownerId == uid).length;
+    final lms = _landmarks.values.where((l) => l.ownerUid == uid);
+    return cells +
+        lms.fold<int>(
+          0,
+          (sum, l) =>
+              sum +
+              GameRules.capturePoints(
+                l.tier,
+                const CaptureRequirement(
+                  attackers: 1,
+                  duration: Duration(minutes: 3),
+                ),
+              ),
+        );
+  }
+
+  List<Player> _botsScored(String week) => [
+    for (final b in bots)
+      b.copyWith(
+        weeklyPoints: _botWeeklyPoints(b.uid),
+        scoreWeek: week,
+        score: _botWeeklyPoints(b.uid) * 3,
+        clanId: _clanIdOf(b.uid),
+        clanTag: _clan(_clanIdOf(b.uid))?.tag,
+      ),
+  ];
+
   @override
   Stream<Map<String, CellOwnership>> watchRegions(List<String> regions) {
     final wanted = regions.toSet();
@@ -170,10 +226,14 @@ class LocalGameRepository extends GameRepository {
     final now = clock();
     final week = isoWeekKey(now);
     var gained = 0;
+    var points = 0;
     for (final c in cells) {
       final prev = _cells[c.id];
       if (prev?.ownerId == player.uid) continue;
       gained++;
+      points += prev == null
+          ? GameRules.cellNewPoints
+          : GameRules.cellStealPoints;
       _cells[c.id] = CellOwnership(
         cellId: c.id,
         ownerId: player.uid,
@@ -195,6 +255,7 @@ class LocalGameRepository extends GameRepository {
               )
             : me.copyWith(totalCells: mine),
       ); // rakip bizden hücre aldıysa
+      if (me.uid == player.uid) await _addScore(points);
     }
     await _persistCells();
     _changes.add(null);
@@ -266,20 +327,61 @@ class LocalGameRepository extends GameRepository {
     String weekKey, {
     int limit = 100,
   }) async {
-    final counts = <String, int>{};
-    for (final o in _cells.values) {
-      counts[o.ownerId] = (counts[o.ownerId] ?? 0) + 1;
-    }
-    final players = <Player>[
-      for (final b in bots)
-        b.copyWith(
-          totalCells: counts[b.uid] ?? 0,
-          weeklyCells: counts[b.uid] ?? 0,
-          weekKey: weekKey,
-        ),
-      ?_player,
-    ]..sort((a, b) => b.weeklyScore(weekKey).compareTo(a.weeklyScore(weekKey)));
+    final players = <Player>[..._botsScored(weekKey), ?_player]
+      ..removeWhere((p) => p.weeklyPointsFor(weekKey) <= 0)
+      ..sort(
+        (a, b) =>
+            b.weeklyPointsFor(weekKey).compareTo(a.weeklyPointsFor(weekKey)),
+      );
     return players.take(limit).toList();
+  }
+
+  @override
+  Future<List<Player>> allTimeLeaderboard({int limit = 100}) async {
+    final players = <Player>[..._botsScored(isoWeekKey(clock())), ?_player]
+      ..removeWhere((p) => p.score <= 0)
+      ..sort((a, b) => b.score.compareTo(a.score));
+    return players.take(limit).toList();
+  }
+
+  @override
+  Future<List<Clan>> clanLeaderboard(String weekKey, {int limit = 100}) async {
+    final bots = _botsScored(weekKey);
+    final clans = <Clan>[
+      for (final e in _clans.entries)
+        () {
+          final c = Clan.fromMap(e.key, e.value);
+          // Demo: botların puanı canlı hesaplanır, oyuncununki saklanır.
+          final botPts = bots
+              .where((b) => _membersOf(e.key).containsKey(b.uid))
+              .fold<int>(0, (s, b) => s + b.weeklyPointsFor(weekKey));
+          return Clan(
+            id: c.id,
+            name: c.name,
+            tag: c.tag,
+            flag: c.flag,
+            leaderUid: c.leaderUid,
+            memberCount: c.memberCount,
+            inviteCode: c.inviteCode,
+            weeklyScore: c.weeklyPointsFor(weekKey) + botPts,
+            scoreWeek: weekKey,
+          );
+        }(),
+    ]..removeWhere((c) => c.weeklyPointsFor(weekKey) <= 0);
+    clans.sort(
+      (a, b) =>
+          b.weeklyPointsFor(weekKey).compareTo(a.weeklyPointsFor(weekKey)),
+    );
+    return clans.take(limit).toList();
+  }
+
+  @override
+  Future<int?> rankOf(Player p, {String? weekKey}) async {
+    final list = weekKey == null
+        ? await allTimeLeaderboard(limit: 1000)
+        : await weeklyLeaderboard(weekKey, limit: 1000);
+    final i = list.indexWhere((x) => x.uid == p.uid);
+    return i < 0 ? null : i + 1;
   }
 
   @override
@@ -586,6 +688,11 @@ class LocalGameRepository extends GameRepository {
     final l = _landmarks[landmarkId];
     if (l == null) throw const GameException('Simge yapı bulunamadı.');
     final now = clock();
+    final until = _vehicleCooldownUntil;
+    if (until != null && now.isBefore(until)) {
+      return const SiegeStatus(state: SiegeState.vehicleCooldown);
+    }
+    final req = GameRules.captureRequirement(l, now);
     final out = _siege.ping(
       l,
       SiegePing(
@@ -619,6 +726,10 @@ class LocalGameRepository extends GameRepository {
         current.copyWith(coins: current.coins + out.refundAmount),
       );
     }
+    if (out.status.state == SiegeState.tooFast) {
+      _vehicleCooldownUntil = now.add(GameRules.vehicleCooldown);
+    }
+    if (out.captured) await _addScore(GameRules.capturePoints(l.tier, req));
     return out.status;
   }
 
@@ -662,10 +773,14 @@ class LocalGameRepository extends GameRepository {
     final me = _requirePlayer();
     final now = clock();
     var total = 0;
+    var hold = 0;
     var changed = false;
     for (final l in _landmarks.values.toList()) {
       if (l.ownerUid != me.uid) continue;
       total += l.pendingIncome(now);
+      if (l.incomeSince != null) {
+        hold += GameRules.holdPoints(l.tier, now.difference(l.incomeSince!));
+      }
       _landmarks[l.id] = l.copyWith(incomeSince: now);
       changed = true;
     }
@@ -673,6 +788,7 @@ class LocalGameRepository extends GameRepository {
     if (changed) await _persistLandmarks();
     final coins = me.coins + collected;
     if (collected > 0) await _storePlayer(me.copyWith(coins: coins));
+    await _addScore(hold);
     return (collected: collected, coins: coins);
   }
 
@@ -712,6 +828,7 @@ class LocalGameRepository extends GameRepository {
     await (await _p).setString(_kRunReward, jsonEncode(_runReward));
     final coins = me.coins + reward;
     if (reward > 0) await _storePlayer(me.copyWith(coins: coins));
+    await _addScore(GameRules.runPoints(run.distanceMeters, kmh));
     return (reward: reward, coins: coins);
   }
 

@@ -24,6 +24,47 @@ class GameRules {
   static const Duration protectionAfterCapture = Duration(minutes: 15);
   static const double maxSpeedKmh = 30;
 
+  // ---------------- Puan (DESIGN §12) ve araç (§13) ----------------
+
+  static const int cellNewPoints = 1;
+  static const int cellStealPoints = 2;
+  static const int runPointsPerKm = 5;
+  static const Duration vehicleCooldown = Duration(minutes: 10);
+
+  static int tierMultiplier(LandmarkTier t) => switch (t) {
+    LandmarkTier.local => 1,
+    LandmarkTier.historic => 3,
+    LandmarkTier.legendary => 10,
+  };
+
+  /// `tierÇarpanı × (10 + gerekenSaldıran × gerekenDakika)`
+  static int capturePoints(LandmarkTier t, CaptureRequirement r) =>
+      tierMultiplier(t) * (10 + r.attackers * r.duration.inMinutes);
+
+  static int defensePoints(LandmarkTier t, CaptureRequirement r) =>
+      capturePoints(t, r) ~/ 2;
+
+  static int holdPointsPerHour(LandmarkTier t) => switch (t) {
+    LandmarkTier.local => 1,
+    LandmarkTier.historic => 3,
+    LandmarkTier.legendary => 10,
+  };
+
+  /// Elde tutma puanı (gelir gibi en fazla 24 saat birikir).
+  static int holdPoints(LandmarkTier t, Duration elapsed) {
+    final hours = math.min(
+      maxIncomeHours.toDouble(),
+      math.max(0, elapsed.inMilliseconds) / Duration.millisecondsPerHour,
+    );
+    return (hours * holdPointsPerHour(t)).floor();
+  }
+
+  /// Koşu puanı: km başına 5, günlük sınır yok; ortalama > 30 km/s ise 0.
+  static int runPoints(double meters, double avgKmh) {
+    if (!(avgKmh <= maxSpeedKmh)) return 0;
+    return (math.max(0, meters) / 1000 * runPointsPerKm).floor();
+  }
+
   static int radiusMeters(LandmarkTier t) => switch (t) {
     LandmarkTier.local => 60,
     LandmarkTier.historic => 100,
