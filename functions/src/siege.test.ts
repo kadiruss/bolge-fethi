@@ -226,7 +226,8 @@ test("hız: son konumdan beri > 30 km/s ise tooFast", () => {
   const far = { lat: LAT + 1000 / 111195, lng: LNG, at: T0 - 30 * S }; // 1 km / 30 sn = 120 km/s
   const r = applyPing(lm(), here, pl("a", { lastPos: far }), T0);
   assert.equal(r.status.state, "tooFast");
-  assert.equal(r.playerUpdates.length, 0, "tooFast son konumu güncellemez");
+  // DESIGN §13: tooFast son konumu GÜNCELLEMEZ ama 10 dk araç soğuması yazar.
+  assert.deepEqual(r.playerUpdates, [{ uid: "a", vehicleCooldownUntil: T0 + 10 * MINUTE }]);
   assert.equal(r.landmarkUpdate, null);
   // 200 m / 30 sn = 24 km/s → kabul
   const near = { lat: LAT + 200 / 111195, lng: LNG, at: T0 - 30 * S };
@@ -274,4 +275,70 @@ test("landmarkStateFromDoc Dart toMap biçimini okur", () => {
   assert.deepEqual(st.tower, { builderUid: "o", builtAt: 5, cost: 200 });
   assert.deepEqual(st.siege!.participants, { a: 2 });
   assert.equal(landmarkStateFromDoc("x", { tier: "zzz", tower: { cost: 1 } }).tower, null);
+});
+
+
+// --- DESIGN §13 araç soğuması ------------------------------------------------
+test("araç soğuması: süre dolana kadar ping'ler reddedilir", () => {
+  const cooling = pl("a", { vehicleCooldownUntil: T0 + 5 * MINUTE });
+  const r = applyPing(lm(), here, cooling, T0);
+  assert.equal(r.status.state, "vehicleCooldown");
+  assert.equal(r.landmarkUpdate, null);
+  assert.equal(r.playerUpdates.length, 0);
+  // Süre dolunca normal
+  assert.equal(applyPing(lm(), here, cooling, T0 + 5 * MINUTE).status.state, "capturing");
+});
+
+// --- DESIGN §12 puan ---------------------------------------------------------
+import { defenseAwards } from "./siege";
+
+test("ele geçirme: aktif her saldırana puan, eski sahibe elde tutma puanı", () => {
+  // Sahipli, kulesiz yerel yapı (3 dk). Eski sahip 5 saattir tutuyor.
+  const owned = lm({ tier: "local", radiusM: 60, ownerUid: "o", incomeSince: T0 - 5 * 60 * MINUTE });
+  let r = applyPing(owned, here, pl("a"), T0);
+  let l = { ...owned, siege: r.landmarkUpdate!.siege as never };
+  for (let i = 1; i <= 6; i++) {
+    r = applyPing(l, here, pl("a"), T0 + i * 30 * S);
+    if (r.status.state === "captured") break;
+    l = { ...l, siege: r.landmarkUpdate!.siege as never };
+  }
+  assert.equal(r.status.state, "captured");
+  assert.deepEqual(r.scores, [
+    { uid: "a", points: 13, reason: "capture" }, // 1 × (10 + 1×3)
+    { uid: "o", points: 5, reason: "hold" }, // 5 sa × 1
+  ]);
+});
+
+test("savunma: aktif süreler birikir, terk edilince savunmacı puan alır", () => {
+  const owned = lm({ tier: "local", radiusM: 60, ownerUid: "o" });
+  // Saldıran a başlatır, savunmacı o gelir; ikisi 30 sn arayla 3 dk boyunca ping atar.
+  let r = applyPing(owned, here, pl("a"), T0);
+  let l = { ...owned, siege: r.landmarkUpdate!.siege as never };
+  for (let i = 1; i <= 6; i++) {
+    const t = T0 + i * 30 * S;
+    r = applyPing(l, here, pl("o"), t); // savunmacı
+    l = { ...l, siege: r.landmarkUpdate!.siege as never };
+    r = applyPing(l, here, pl("a"), t + 1000); // saldıran (sayaç durur: contested)
+    assert.equal(r.status.state, "contested");
+    l = { ...l, siege: r.landmarkUpdate!.siege as never };
+  }
+  const siege = l.siege as unknown as { attackerActiveSec: Record<string, number>; defenderActiveSec: Record<string, number> };
+  assert.ok(siege.defenderActiveSec.o >= 150, `savunmacı süresi ${siege.defenderActiveSec.o}`);
+  assert.ok(siege.attackerActiveSec.a >= 150);
+  // Saldıran gider; 10 dk sonra başka bir ping kuşatmayı terk edilmiş bulur.
+  const later = applyPing(l, here, pl("x"), T0 + 20 * MINUTE);
+  assert.ok(later.abandoned, "terk edilen kuşatma raporlanmalı");
+  const awards = defenseAwards(l, later.abandoned!);
+  assert.deepEqual(awards, [{ landmarkId: l.id, defenderUid: "o", attackerUid: "a", points: 6 }]);
+});
+
+test("savunma: kısa (2 dk altı) saldırı puan vermez", () => {
+  const owned = lm({ ownerUid: "o" });
+  let r = applyPing(owned, here, pl("a"), T0);
+  let l = { ...owned, siege: r.landmarkUpdate!.siege as never };
+  r = applyPing(l, here, pl("o"), T0 + 30 * S);
+  l = { ...l, siege: r.landmarkUpdate!.siege as never };
+  r = applyPing(l, here, pl("o"), T0 + 60 * S);
+  l = { ...l, siege: r.landmarkUpdate!.siege as never };
+  assert.deepEqual(defenseAwards(l, l.siege as never), []);
 });

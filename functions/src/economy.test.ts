@@ -51,19 +51,21 @@ test("buildTower kuralları", () => {
 
 test("koşu ödülü: km başına 10, günlük 100, hız sınırı, bir kez", () => {
   const run = { startedAt: NOW - HOUR, durationSec: 1800, distanceMeters: 4370 };
-  assert.deepEqual(evaluateRunReward(run, {}, NOW), { reward: 43, day: "2026-11-28", today: 43 });
+  assert.deepEqual(evaluateRunReward(run, {}, NOW), { reward: 43, day: "2026-11-28", today: 43, points: 21 });
   assert.deepEqual(
     evaluateRunReward(
       { ...run, distanceMeters: 20000, durationSec: 7200 },
       { runRewardDay: "2026-11-28", runRewardToday: 70 },
       NOW,
     ),
-    { reward: 30, day: "2026-11-28", today: 100 },
+    // Günlük altın sınırı doldu ama puan sınırsız: 20 km × 5 = 100.
+    { reward: 30, day: "2026-11-28", today: 100, points: 100 },
   );
   // dünkü sayaç bugüne taşınmaz
   assert.equal(evaluateRunReward(run, { runRewardDay: "2026-11-27", runRewardToday: 100 }, NOW).reward, 43);
   // 10 km / 15 dk = 40 km/s → 0
   assert.equal(evaluateRunReward({ ...run, distanceMeters: 10000, durationSec: 900 }, {}, NOW).reward, 0);
+  assert.equal(evaluateRunReward({ ...run, distanceMeters: 10000, durationSec: 900 }, {}, NOW).points, 0); // araç: puan da yok
   assert.equal(evaluateRunReward({ ...run, durationSec: 0 }, {}, NOW).reward, 0);
   assert.equal(code(() => evaluateRunReward({ ...run, rewardClaimed: true }, {}, NOW)), "already-exists");
   assert.equal(code(() => evaluateRunReward({ durationSec: 1 }, {}, NOW)), "invalid-argument");

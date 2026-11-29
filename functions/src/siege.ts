@@ -33,6 +33,12 @@ import {
   siegeAbandonAfterMs,
   siegeNotifyThrottleMs,
   towerRefund,
+  capturePoints,
+  defensePoints,
+  holdPoints,
+  minDefenseActiveSec,
+  vehicleCooldownMs,
+  CaptureRequirement,
 } from "./rules";
 
 export const maxTickMs = 45_000;
@@ -47,6 +53,11 @@ export interface SiegeDoc {
   progressSec: number;
   participants: Record<string, number>;
   defenders: Record<string, number>;
+  /** DESIGN §12: kuşatma sırasında toplam aktif saniyeler (savunma puanı için). */
+  attackerActiveSec?: Record<string, number>;
+  defenderActiveSec?: Record<string, number>;
+  /** Kuşatma başladığındaki gereksinim (savunma puanı bununla hesaplanır). */
+  startReq?: CaptureRequirement;
 }
 
 export interface LandmarkState {
@@ -59,6 +70,7 @@ export interface LandmarkState {
   ownerUid?: string | null;
   ownerClanId?: string | null;
   protectedUntil?: number | null;
+  incomeSince?: number | null;
   tower?: TowerDoc | null;
   siege?: SiegeDoc | null;
   /** Son "saldırı altında" bildirimi (sunucu iç alanı). */
@@ -83,6 +95,8 @@ export interface PlayerState {
   photoUrl?: string | null;
   photoHidden?: boolean;
   lastPos?: LastPos | null;
+  /** DESIGN §13: bu zamana kadar ping'ler reddedilir. */
+  vehicleCooldownUntil?: number | null;
 }
 
 export interface Ping {
@@ -99,6 +113,7 @@ export type SiegeStateName =
   | "tooFar"
   | "tooFast"
   | "protected"
+  | "vehicleCooldown"
   | "ownLandmark";
 
 export interface SiegeStatus {
@@ -113,6 +128,20 @@ export interface PlayerUpdate {
   uid: string;
   coinsDelta?: number;
   lastPos?: LastPos;
+  vehicleCooldownUntil?: number;
+}
+
+export interface ScoreAward {
+  uid: string;
+  points: number;
+  reason: "capture" | "hold";
+}
+
+export interface DefenseAward {
+  landmarkId: string;
+  defenderUid: string;
+  attackerUid: string;
+  points: number;
 }
 
 export type SiegeEvent =
@@ -125,6 +154,40 @@ export interface PingResult {
   playerUpdates: PlayerUpdate[];
   status: SiegeStatus;
   events: SiegeEvent[];
+  /** Ele geçirmede verilecek puanlar. */
+  scores?: ScoreAward[];
+  /** Bu ping sırasında terk edilmiş bulunan kuşatma (savunma puanı için). */
+  abandoned?: SiegeDoc;
+}
+
+/** Aktif kalınan süreyi biriktirir: önceki ping ≤ 90 sn önceyse aradaki süre (≤ 45 sn). */
+function accrue(
+  sec: Record<string, number>,
+  prevPing: number | undefined,
+  uid: string,
+  now: number,
+): Record<string, number> {
+  if (prevPing == null || now - prevPing > presenceTimeoutMs) return sec;
+  const add = Math.floor(Math.min(maxTickMs, Math.max(0, now - prevPing)) / 1000);
+  return { ...sec, [uid]: (sec[uid] ?? 0) + add };
+}
+
+/**
+ * DESIGN §12: terk edilen (el değiştirmeden biten) kuşatmanın savunma puanları.
+ * Çift/bekleme (günde 1 ikili, yapı başına 6 sa) kontrolleri Firestore'da yapılır.
+ */
+export function defenseAwards(landmark: LandmarkState, siege: SiegeDoc): DefenseAward[] {
+  const attackSec = Object.values(siege.attackerActiveSec ?? {}).reduce((a, b) => a + b, 0);
+  if (attackSec < minDefenseActiveSec) return [];
+  const points = defensePoints(landmark.tier, siege.startReq ?? { attackers: 1, durationSec: 120 });
+  return Object.entries(siege.defenderActiveSec ?? {})
+    .filter(([uid, sec]) => sec >= minDefenseActiveSec && uid !== siege.attackerUid)
+    .map(([defenderUid]) => ({
+      landmarkId: landmark.id,
+      defenderUid,
+      attackerUid: siege.attackerUid,
+      points,
+    }));
 }
 
 /** 10 dk'dan eski ping kayıtlarını atar (harita sınırsız büyümesin). */
@@ -147,7 +210,7 @@ function countActive(m: Record<string, number>, now: number, filter?: (uid: stri
  *   Gereken saldıran ≥ 2 iken aynı klandan olanları saymak için kullanılır.
  *   Pinger'ın klanı `player.clanId`'den alınır.
  */
-export function applyPing(
+function applyPingInner(
   landmark: LandmarkState,
   ping: Ping,
   player: PlayerState,
@@ -165,13 +228,23 @@ export function applyPing(
     requiredSec: req.durationSec,
   });
 
+  // 0) Araç soğuması (DESIGN §13).
+  if (player.vehicleCooldownUntil && now < player.vehicleCooldownUntil) {
+    return { landmarkUpdate: null, playerUpdates: [], status: status("vehicleCooldown", null), events: [] };
+  }
+
   // 1) Hız kontrolü (son konumdan bu yana).
   const last = player.lastPos;
   if (last && now - last.at <= speedCheckWindowMs && now > last.at - 1000) {
     const dt = Math.max(1, (now - last.at) / 1000);
     const dist = Math.max(0, haversineMeters(last.lat, last.lng, ping.lat, ping.lng) - accuracyBonus);
     if ((dist / dt) * 3.6 > maxSpeedKmh) {
-      return { landmarkUpdate: null, playerUpdates: [], status: status("tooFast", null), events: [] };
+      return {
+        landmarkUpdate: null,
+        playerUpdates: [{ uid: player.uid, vehicleCooldownUntil: now + vehicleCooldownMs }],
+        status: status("tooFast", null),
+        events: [],
+      };
     }
   }
   const playerUpdates: PlayerUpdate[] = [{ uid: player.uid, lastPos: pos }];
@@ -208,6 +281,7 @@ export function applyPing(
       ...siege,
       participants: prune(siege.participants, now),
       defenders: { ...prune(siege.defenders, now), [player.uid]: now },
+      defenderActiveSec: accrue(siege.defenderActiveSec ?? {}, siege.defenders[player.uid], player.uid, now),
     };
     return {
       landmarkUpdate: { siege: s },
@@ -246,6 +320,9 @@ export function applyPing(
       progressSec: 0,
       participants: { [player.uid]: now },
       defenders: {},
+      attackerActiveSec: {},
+      defenderActiveSec: {},
+      startReq: req,
     };
   };
 
@@ -261,6 +338,9 @@ export function applyPing(
       participants: { ...prune(siege.participants, now), [player.uid]: now },
       defenders: prune(siege.defenders, now),
     };
+    if (counts(s, player.uid)) {
+      s.attackerActiveSec = accrue(siege.attackerActiveSec ?? {}, siege.participants[player.uid], player.uid, now);
+    }
     if (!counts(s, player.uid)) {
       const othersActive = countActive(s.participants, now, (u) => u !== player.uid && counts(s, u));
       if (othersActive === 0 && player.clanId) {
@@ -307,6 +387,16 @@ export function applyPing(
         attackerName: player.name,
       });
     }
+    // DESIGN §12: aktif ve sayılan her saldırana tam ele geçirme puanı;
+    // eski sahibe toplanmamış elde tutma puanı.
+    const pts = capturePoints(landmark.tier, req);
+    const scores: ScoreAward[] = Object.entries(s.participants)
+      .filter(([u, t]) => now - t <= presenceTimeoutMs && counts(s, u))
+      .map(([u]) => ({ uid: u, points: pts, reason: "capture" as const }));
+    if (landmark.ownerUid && landmark.incomeSince != null) {
+      const hold = holdPoints(landmark.tier, now - landmark.incomeSince);
+      if (hold > 0) scores.push({ uid: landmark.ownerUid, points: hold, reason: "hold" });
+    }
     const captured: Record<string, unknown> = {
       ...update,
       ownerUid: player.uid,
@@ -332,6 +422,7 @@ export function applyPing(
         requiredSec: req.durationSec,
       },
       events,
+      scores,
     };
   }
 
@@ -342,6 +433,21 @@ export function applyPing(
       ? "contested"
       : "capturing";
   return { landmarkUpdate: update, playerUpdates, status: status(state, s, activeAttackers), events };
+}
+
+/** Kuşatma ping'i. Terk edilmiş bir kuşatma bulunduysa `abandoned` olarak döner. */
+export function applyPing(
+  landmark: LandmarkState,
+  ping: Ping,
+  player: PlayerState,
+  now: number,
+  clanOf: Record<string, string | null | undefined> = {},
+): PingResult {
+  const r = applyPingInner(landmark, ping, player, now, clanOf);
+  const stale = landmark.siege && now - landmark.siege.lastTickAt > siegeAbandonAfterMs;
+  // Yalnızca ping kuşatmayı gerçekten temizlediyse (menzil içi, araç değil) terk sayılır.
+  if (stale && r.landmarkUpdate && "siege" in r.landmarkUpdate) r.abandoned = landmark.siege!;
+  return r;
 }
 
 // ---------------------------------------------------------------------------
@@ -386,7 +492,18 @@ export function siegeFromDoc(v: unknown): SiegeDoc | null {
     progressSec: num(m.progressSec) ?? 0,
     participants: times(m.participants),
     defenders: times(m.defenders),
+    attackerActiveSec: times(m.attackerActiveSec),
+    defenderActiveSec: times(m.defenderActiveSec),
+    startReq: reqFromDoc(m.startReq) ?? { attackers: 1, durationSec: 120 },
   };
+}
+
+function reqFromDoc(v: unknown): CaptureRequirement | null {
+  if (!v || typeof v !== "object") return null;
+  const m = v as Record<string, unknown>;
+  const attackers = num(m.attackers);
+  const durationSec = num(m.durationSec);
+  return attackers != null && durationSec != null ? { attackers, durationSec } : null;
 }
 
 export function landmarkStateFromDoc(id: string, d: Record<string, unknown>): LandmarkState {
@@ -401,6 +518,7 @@ export function landmarkStateFromDoc(id: string, d: Record<string, unknown>): La
     ownerUid: str(d.ownerUid),
     ownerClanId: str(d.ownerClanId),
     protectedUntil: num(d.protectedUntil),
+    incomeSince: num(d.incomeSince),
     tower: towerFromDoc(d.tower),
     siege: siegeFromDoc(d.siege),
     siegeNotifiedAt: num(d.siegeNotifiedAt),

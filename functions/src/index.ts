@@ -6,6 +6,8 @@ import { defineString } from "firebase-functions/params";
 import { logger } from "firebase-functions";
 import { google } from "googleapis";
 import { isEntitled, isoWeekKey } from "./week";
+import { addScore } from "./score";
+import { cellNewPoints, cellStealPoints } from "./rules";
 import { db as getDb } from "./admin";
 
 const db = getDb();
@@ -20,6 +22,7 @@ export {
   claimRunReward,
   landmarksInArea,
   seedLegendary,
+  sweepSieges,
 } from "./fn_game";
 export { createClan, joinClan, leaveClan } from "./fn_clans";
 export { onAvatarUploaded, reportUser, onReportCreated, onUserProfileChanged } from "./fn_profile";
@@ -47,7 +50,11 @@ export const onCellWritten = onDocumentWritten("cells/{cellId}", async (event) =
       { merge: true },
     );
   }
-  if (newOwner) await addWeeklyCell(newOwner, isoWeekKey(new Date()));
+  if (newOwner) {
+    await addWeeklyCell(newOwner, isoWeekKey(new Date()));
+    // DESIGN §12: boş hücre 1, rakipten alınan hücre 2 puan.
+    await addScore(newOwner, oldOwner ? cellStealPoints : cellNewPoints);
+  }
 });
 
 async function addWeeklyCell(uid: string, week: string): Promise<void> {

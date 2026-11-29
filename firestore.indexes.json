@@ -4,8 +4,42 @@
       "collectionGroup": "users",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "weekKey", "order": "ASCENDING" },
-        { "fieldPath": "weeklyCells", "order": "DESCENDING" }
+        {
+          "fieldPath": "weekKey",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "weeklyCells",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "scoreWeek",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "weeklyScore",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "clans",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "scoreWeek",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "weeklyScore",
+          "order": "DESCENDING"
+        }
       ]
     }
   ],

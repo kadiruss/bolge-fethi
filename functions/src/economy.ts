@@ -13,6 +13,7 @@ import {
   towerCost,
   towerLimit,
   utcDay,
+  runPoints,
 } from "./rules";
 
 export type ErrorCode =
@@ -129,7 +130,7 @@ export function evaluateRunReward(
   run: RunDoc,
   user: RewardUserState,
   now: number,
-): { reward: number; day: string; today: number } {
+): { reward: number; day: string; today: number; points: number } {
   if (run.rewardClaimed === true) {
     throw new RuleError("already-exists", "Bu koşunun ödülü zaten alındı.");
   }
@@ -148,5 +149,6 @@ export function evaluateRunReward(
   const already = user.runRewardDay === day ? user.runRewardToday ?? 0 : 0;
   const avgKmh = duration > 0 ? (effective / duration) * 3.6 : effective > 0 ? Infinity : 0;
   const reward = avgKmh > maxSpeedKmh ? 0 : runReward(effective, already);
-  return { reward, day, today: already + reward };
+  // DESIGN §12: koşu puanı (km başına 5, günlük sınır yok).
+  return { reward, day, today: already + reward, points: runPoints(effective, avgKmh) };
 }

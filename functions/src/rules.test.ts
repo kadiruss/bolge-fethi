@@ -120,3 +120,47 @@ test("validateFlag", () => {
   assert.equal(R.validateFlag(null, true), null);
   assert.equal(R.validateFlag({ ...ok, emblem: "skull" }, true), null);
 });
+
+// --- DESIGN §12 test vektörleri ---------------------------------------------
+import {
+  capturePoints,
+  defensePoints,
+  holdPoints,
+  runPoints,
+  captureRequirement as req,
+  HOUR,
+} from "./rules";
+
+test("ele geçirme puanı zorluğa göre (§12 tablosu)", () => {
+  const unowned = req({ ownerUid: null }, 0);
+  const noTower = req({ ownerUid: "x" }, 0);
+  const tower = (hours: number) =>
+    req({ ownerUid: "x", tower: { builderUid: "x", builtAt: 0, cost: 1 } }, hours * HOUR);
+  assert.equal(capturePoints("local", unowned), 12);
+  assert.equal(capturePoints("local", noTower), 13);
+  assert.equal(capturePoints("local", tower(0)), 15); // L1
+  assert.equal(capturePoints("local", tower(6)), 80); // L7
+  assert.equal(capturePoints("local", tower(12)), 190); // L13
+  assert.equal(capturePoints("local", tower(100)), 250); // L24
+  assert.equal(capturePoints("historic", unowned), 36);
+  assert.equal(capturePoints("historic", tower(6)), 240);
+  assert.equal(capturePoints("historic", tower(12)), 570);
+  assert.equal(capturePoints("legendary", tower(0)), 150);
+  assert.equal(capturePoints("legendary", tower(6)), 800);
+  assert.equal(capturePoints("legendary", tower(100)), 2500);
+});
+
+test("savunma puanı = floor(ele geçirme / 2)", () => {
+  const tower24 = req({ ownerUid: "x", tower: { builderUid: "x", builtAt: 0, cost: 1 } }, 100 * HOUR);
+  assert.equal(defensePoints("legendary", tower24), 1250);
+  assert.equal(defensePoints("local", req({ ownerUid: "x" }, 0)), 6);
+});
+
+test("elde tutma ve koşu puanı", () => {
+  assert.equal(holdPoints("legendary", 3 * HOUR), 30);
+  assert.equal(holdPoints("historic", 30 * HOUR), 72); // 24 sa sınırı
+  assert.equal(holdPoints("local", 0.5 * HOUR), 0);
+  assert.equal(runPoints(4370, 9), 21);
+  assert.equal(runPoints(20000, 12), 100); // günlük sınır yok
+  assert.equal(runPoints(20000, 45), 0); // araç
+});

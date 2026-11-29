@@ -107,6 +107,48 @@ export function captureRequirement(
 }
 
 // ---------------------------------------------------------------------------
+// Puan (DESIGN §12) ve araç soğuması (DESIGN §13)
+// ---------------------------------------------------------------------------
+
+export const vehicleCooldownMs = 10 * MINUTE;
+export const cellNewPoints = 1;
+export const cellStealPoints = 2;
+export const runPointsPerKm = 5;
+/** Savunma puanı için savunmacının ve saldırının asgari aktif süresi. */
+export const minDefenseActiveSec = 120;
+/** Aynı yapıdan aynı savunmacıya en fazla bu sıklıkta savunma puanı. */
+export const defenseLandmarkCooldownMs = 6 * HOUR;
+
+export function tierMultiplier(t: LandmarkTier): number {
+  return t === "legendary" ? 10 : t === "historic" ? 3 : 1;
+}
+
+/** `tierÇarpanı × (10 + gerekenSaldıran × gerekenDakika)` */
+export function capturePoints(t: LandmarkTier, req: CaptureRequirement): number {
+  return tierMultiplier(t) * (10 + req.attackers * Math.round(req.durationSec / 60));
+}
+
+export function defensePoints(t: LandmarkTier, req: CaptureRequirement): number {
+  return Math.floor(capturePoints(t, req) / 2);
+}
+
+export function holdPointsPerHour(t: LandmarkTier): number {
+  return t === "legendary" ? 10 : t === "historic" ? 3 : 1;
+}
+
+/** Elde tutma puanı: gelir gibi en fazla 24 saat birikir. */
+export function holdPoints(t: LandmarkTier, elapsedMs: number): number {
+  const hours = Math.min(maxIncomeHours, Math.max(0, elapsedMs) / HOUR);
+  return Math.floor(hours * holdPointsPerHour(t));
+}
+
+/** Koşu puanı: km başına 5, günlük sınır yok; ortalama > 30 km/s ise 0. */
+export function runPoints(effectiveMeters: number, avgKmh: number): number {
+  if (!(avgKmh <= maxSpeedKmh)) return 0;
+  return Math.floor((Math.max(0, effectiveMeters) / 1000) * runPointsPerKm);
+}
+
+// ---------------------------------------------------------------------------
 // Coğrafya (lib/core/geo/cell_grid.dart ile aynı)
 // ---------------------------------------------------------------------------
 

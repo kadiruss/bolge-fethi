@@ -16,8 +16,11 @@ import {
   tileBounds,
   tileKey as tileKeyOf,
 } from "./rules";
-import { LastPos, PlayerState, applyPing, landmarkStateFromDoc } from "./siege";
+import { LastPos, PlayerState, applyPing, defenseAwards, landmarkStateFromDoc, siegeFromDoc } from "./siege";
 import { sendSiegeEvents } from "./notify";
+import { addScore, awardDefense } from "./score";
+import { holdPoints, runPoints, siegeAbandonAfterMs } from "./rules";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 
 const TILE_TTL_MS = 30 * 24 * 3_600_000;
 const TILE_LOCK_MS = 90_000;
@@ -80,6 +83,10 @@ export const siegePing = authedCall(async (uid, data) => {
       photoUrl: str(u.photoUrl),
       photoHidden: u.photoHidden === true,
       lastPos: lastPosOf(privSnap.data()),
+      vehicleCooldownUntil:
+        typeof privSnap.get("vehicleCooldownUntil") === "number"
+          ? (privSnap.get("vehicleCooldownUntil") as number)
+          : null,
     };
     const r = applyPing(landmark, { lat, lng, accuracy }, player, now, clanOf);
 
@@ -87,14 +94,22 @@ export const siegePing = authedCall(async (uid, data) => {
     if (r.landmarkUpdate) tx.update(lmRef, r.landmarkUpdate);
     for (const p of r.playerUpdates) {
       if (p.lastPos) tx.set(fs.doc(`userPrivate/${p.uid}`), { lastPos: p.lastPos }, { merge: true });
+      if (p.vehicleCooldownUntil) {
+        tx.set(fs.doc(`userPrivate/${p.uid}`), { vehicleCooldownUntil: p.vehicleCooldownUntil }, { merge: true });
+      }
       if (p.coinsDelta) {
         tx.set(fs.doc(`users/${p.uid}`), { coins: FieldValue.increment(p.coinsDelta) }, { merge: true });
       }
     }
-    return r;
+    return { ...r, landmark, now };
   });
 
   if (result.events.length) await sendSiegeEvents(result.events);
+  // DESIGN §12: puanlar transaction dışında (sık yol çakışmasız increment).
+  for (const s of result.scores ?? []) await addScore(s.uid, s.points, result.now);
+  if (result.abandoned) {
+    for (const a of defenseAwards(result.landmark, result.abandoned)) await awardDefense(a, result.now);
+  }
   return result.status;
 });
 
@@ -140,9 +155,16 @@ export const collectIncome = authedCall(async (uid) => {
       incomeSince: typeof d.get("incomeSince") === "number" ? (d.get("incomeSince") as number) : null,
     }));
     const { collected } = computeCollection(sources, userSnap.get("isPro") === true, now);
+    const hold = sources.reduce(
+      (sum, l) => sum + (l.incomeSince == null ? 0 : holdPoints(l.tier, now - l.incomeSince)),
+      0,
+    );
     for (const d of owned.docs) tx.update(d.ref, { incomeSince: now });
     if (collected > 0) tx.set(userRef, { coins: FieldValue.increment(collected) }, { merge: true });
-    return { collected, coins: int(userSnap.get("coins")) + collected };
+    return { collected, coins: int(userSnap.get("coins")) + collected, hold, now };
+  }).then(async (r) => {
+    await addScore(uid, r.hold, r.now);
+    return { collected: r.collected, coins: r.coins };
   });
 });
 
@@ -169,8 +191,42 @@ export const claimRunReward = authedCall(async (uid, data) => {
       { coins: FieldValue.increment(r.reward), runRewardDay: r.day, runRewardToday: r.today },
       { merge: true },
     );
-    return { reward: r.reward, coins: int(userSnap.get("coins")) + r.reward };
+    return { reward: r.reward, coins: int(userSnap.get("coins")) + r.reward, points: r.points, now };
+  }).then(async (r) => {
+    await addScore(uid, r.points, r.now);
+    return { reward: r.reward, coins: r.coins, points: r.points };
   });
+});
+
+// ---------------------------------------------------------------------------
+// sweepSieges: terk edilmiş kuşatmaları kapatır, savunma puanlarını dağıtır (§12).
+// ---------------------------------------------------------------------------
+export const sweepSieges = onSchedule("every 10 minutes", async () => {
+  const fs = db();
+  const now = Date.now();
+  const stale = await fs
+    .collection("landmarks")
+    .where("siege.lastTickAt", "<", now - siegeAbandonAfterMs)
+    .limit(200)
+    .get();
+  for (const d of stale.docs) {
+    try {
+      const closed = await fs.runTransaction(async (tx) => {
+        const snap = await tx.get(d.ref);
+        const data = snap.data();
+        const siege = data ? siegeFromDoc(data.siege) : null;
+        if (!data || !siege || now - siege.lastTickAt <= siegeAbandonAfterMs) return null;
+        tx.update(d.ref, { siege: null });
+        return { landmark: landmarkStateFromDoc(d.id, data), siege };
+      });
+      if (closed) {
+        for (const a of defenseAwards(closed.landmark, closed.siege)) await awardDefense(a, now);
+      }
+    } catch (err) {
+      logger.error("Kuşatma kapatılamadı", { id: d.id, err: String(err) });
+    }
+  }
+  logger.info("sweepSieges", { closed: stale.size });
 });
 
 // ---------------------------------------------------------------------------

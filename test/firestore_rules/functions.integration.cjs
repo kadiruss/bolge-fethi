@@ -6,6 +6,8 @@ const { db } = require(L + "admin.js");
 const g = require(L + "fn_game.js");
 const c = require(L + "fn_clans.js");
 const p = require(L + "fn_profile.js");
+const sc = require(L + "score.js");
+const score = async (uid) => (await db().doc(`users/${uid}`).get()).data();
 
 const call = (fn, uid, data, token = {}) => fn.run({ auth: uid ? { uid, token } : undefined, data, rawRequest: {} });
 const expectErr = async (pr, code) => {
@@ -35,6 +37,9 @@ const expectErr = async (pr, code) => {
   assert.equal(lm.ownerUid, "alice");
   assert.equal(lm.siege, null);
   assert.ok((await fs.doc("userPrivate/alice").get()).get("lastPos"));
+  // §12: sahipsiz efsanevi yapı = 10 × (10 + 1×2) = 120 puan
+  assert.equal((await score("alice")).score, 120);
+  assert.equal((await score("alice")).weeklyScore, 120);
   await expectErr(call(g.siegePing, "alice", { ...ping, landmarkId: "yok" }), "not-found");
   await expectErr(call(g.siegePing, null, ping), "unauthenticated");
 
@@ -48,6 +53,8 @@ const expectErr = async (pr, code) => {
   await fs.doc("landmarks/cur_efes").update({ incomeSince: Date.now() - 3 * 3600000 });
   const inc = await call(g.collectIncome, "alice", {});
   assert.deepEqual(inc, { collected: 375, coins: 1375 });
+  // §12: 3 saat elde tutma × 10 = 30 → 150
+  assert.equal((await score("alice")).score, 150);
 
   // Bob kuşatır, bildirim (fcmToken yok → sessiz), tower L1 → 5 dk
   st = await call(g.siegePing, "bob", ping);
@@ -64,14 +71,31 @@ const expectErr = async (pr, code) => {
   assert.equal(lm.ownerUid, "bob");
   assert.equal(lm.tower, null);
   assert.equal((await fs.doc("users/alice").get()).get("coins"), 1375 + 500);
+  // §12: kuleli (L1) efsanevi = 10 × (10 + 1×5) = 150 puan bob'a
+  assert.equal((await score("bob")).score, 150);
   // Hız: bob 1 sn sonra 50 km öteden ping
   st = await call(g.siegePing, "bob", { ...ping, lat: efes.lat + 0.5 });
   assert.equal(st.state, "tooFast");
+  // §13: 10 dk araç soğuması yazıldı; sonraki ping (doğru yerden bile) reddedilir
+  const cool = (await fs.doc("userPrivate/bob").get()).get("vehicleCooldownUntil");
+  assert.ok(cool > Date.now() + 9 * 60000, "soğuma ~10 dk olmalı");
+  st = await call(g.siegePing, "bob", ping);
+  assert.equal(st.state, "vehicleCooldown");
+  await fs.doc("userPrivate/bob").update({ vehicleCooldownUntil: 0 });
 
   // Koşu ödülü
   await fs.doc("users/bob/runs/r1").set({ startedAt: Date.now() - 3600000, durationSec: 1800, distanceMeters: 4370, newCells: 0, capturedCells: 0, path: [] });
   const rr = await call(g.claimRunReward, "bob", { runId: "r1" });
   assert.equal(rr.reward, 43);
+  // §12: 4.37 km × 5 = 21 koşu puanı
+  assert.equal((await score("bob")).score, 171);
+
+  // §12 savunma hile kontrolü: aynı ikili aynı gün yalnızca bir kez
+  const award = { landmarkId: "cur_efes", defenderUid: "alice", attackerUid: "bob", points: 75 };
+  assert.equal(await sc.awardDefense(award), true);
+  assert.equal(await sc.awardDefense({ ...award, landmarkId: "cur_x" }), false, "ikili günde 1");
+  assert.equal(await sc.awardDefense({ ...award, attackerUid: "carol" }), false, "yapı 6 sa bekleme");
+  assert.equal((await score("alice")).score, 150 + 75);
   await expectErr(call(g.claimRunReward, "bob", { runId: "r1" }), "already-exists");
 
   // Klanlar
