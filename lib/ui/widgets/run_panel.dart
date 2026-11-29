@@ -150,9 +150,12 @@ class _Stat extends StatelessWidget {
 
 /// Koşu bitince gösterilen özet.
 class RunSummarySheet extends StatelessWidget {
-  const RunSummarySheet({super.key, required this.summary});
+  const RunSummarySheet({super.key, required this.summary, this.reward});
 
   final RunSummary summary;
+
+  /// Koşu ödülü (altın). Hata olursa null döner; o zaman hiçbir şey gösterilmez.
+  final Future<int?>? reward;
 
   @override
   Widget build(BuildContext context) {
@@ -180,6 +183,25 @@ class RunSummarySheet extends StatelessWidget {
               _Stat('Ele geçirilen', '${summary.capturedCells}'),
             ],
           ),
+          if (reward != null)
+            FutureBuilder<int?>(
+              future: reward,
+              builder: (context, snap) {
+                final r = snap.data;
+                if (r == null || r <= 0) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Text(
+                    '+$r 🪙',
+                    key: const ValueKey('run-reward'),
+                    style: t.headlineSmall?.copyWith(
+                      color: const Color(0xFFFFA000),
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                );
+              },
+            ),
           const SizedBox(height: 24),
           FilledButton(
             onPressed: () => Navigator.pop(context),

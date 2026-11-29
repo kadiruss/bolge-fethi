@@ -10,8 +10,14 @@ import '../../core/geo/cell_grid.dart';
 import '../../core/models/models.dart';
 import '../../services/location_service.dart';
 import '../../state/game_controller.dart';
+import '../../state/world_controller.dart';
 import '../widgets/banner_ad_slot.dart';
+import '../widgets/flag_widget.dart';
+import '../widgets/landmark_sheet.dart';
 import '../widgets/run_panel.dart';
+import '../widgets/siege_banner.dart';
+import '../widgets/wallet_chip.dart';
+import 'clan_screen.dart';
 import 'leaderboard_screen.dart';
 import 'pro_screen.dart';
 import 'run_history_screen.dart';
@@ -29,20 +35,95 @@ class _MapScreenState extends State<MapScreen> {
   static const _istanbul = LatLng(41.0082, 28.9784);
   final _map = MapController();
   StreamSubscription<CaptureEvent>? _events;
+  StreamSubscription<String>? _worldMessages;
   bool _follow = true;
+  late final GameController _game;
+  late final WorldController _world;
+  LatLng? _lastPos;
+  Set<String> _lastRegions = const {};
+  String? _selectedLandmark;
+  String? _siegeId;
+  SiegeState? _siegeState;
 
   @override
   void initState() {
     super.initState();
-    final game = context.read<GameController>();
-    _events = game.captureEvents.listen(_showCapture);
+    _game = context.read<GameController>();
+    _world = context.read<WorldController>();
+    _events = _game.captureEvents.listen(_showCapture);
+    _worldMessages = _world.messages.listen(_showWorldMessage);
+    _game.addListener(_onGameChanged);
+    _world.addListener(_onWorldChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) => _locate());
   }
 
   @override
   void dispose() {
     _events?.cancel();
+    _worldMessages?.cancel();
+    _game.removeListener(_onGameChanged);
+    _world.removeListener(_onWorldChanged);
     super.dispose();
+  }
+
+  /// Dünya katmanı henüz hazır değilse (ör. çevrimdışı) v1 akışı bozulmasın.
+  void _safeWorld(void Function(WorldController w) f) {
+    try {
+      f(_world);
+    } catch (e) {
+      debugPrint('WorldController: $e');
+    }
+  }
+
+  void _onGameChanged() {
+    final pos = _game.myPosition;
+    if (pos == null || pos == _lastPos) return;
+    _lastPos = pos;
+    _safeWorld((w) => w.updatePosition(pos));
+  }
+
+  void _onWorldChanged() {
+    final id = _world.siegeLandmarkId ?? _siegeId;
+    final state = _world.siegeStatus?.state;
+    if (state == SiegeState.captured && _siegeState != SiegeState.captured) {
+      final name = _world.landmarks
+          .where((l) => l.id == id)
+          .map((l) => l.name)
+          .firstOrNull;
+      _celebrate(name);
+    }
+    _siegeId = _world.siegeLandmarkId;
+    _siegeState = _world.siegeLandmarkId == null ? null : state;
+  }
+
+  void _celebrate(String? name) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 4),
+          content: Text(
+            '🎉 ${name ?? 'Simge yapı'} artık senin! Her saat altın kazandıracak.',
+          ),
+        ),
+      );
+  }
+
+  void _showWorldMessage(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(behavior: SnackBarBehavior.floating, content: Text(msg)),
+      );
+  }
+
+  Future<void> _openLandmark(String id) async {
+    setState(() => _selectedLandmark = id);
+    await LandmarkSheet.show(context, id);
+    if (mounted) setState(() => _selectedLandmark = null);
   }
 
   Future<void> _locate() async {
@@ -100,6 +181,28 @@ class _MapScreenState extends State<MapScreen> {
       b.north,
       b.east,
     );
+    final regions = CellGrid.regionsInBounds(
+      south: b.south,
+      west: b.west,
+      north: b.north,
+      east: b.east,
+    );
+    // GameController ile aynı sınır: çok uzaklaşınca yükleme yapma.
+    if (regions.length > 60) return;
+    final set = regions.toSet();
+    if (setEquals(set, _lastRegions)) return;
+    _lastRegions = set;
+    _safeWorld((w) => w.setVisibleRegions(set));
+  }
+
+  /// Koşu ödülünü ister; hata olursa sessizce null.
+  Future<int?> _claimReward(String runId) async {
+    try {
+      return await _world.claimRunReward(runId);
+    } catch (e) {
+      debugPrint('Koşu ödülü alınamadı: $e');
+      return null;
+    }
   }
 
   Future<void> _start({required bool simulate}) async {
@@ -119,14 +222,17 @@ class _MapScreenState extends State<MapScreen> {
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (_) => RunSummarySheet(summary: summary),
+      builder: (_) =>
+          RunSummarySheet(summary: summary, reward: _claimReward(summary.id)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final game = context.watch<GameController>();
+    final world = context.watch<WorldController>();
     final me = game.player!;
+    final now = DateTime.now();
     final pos = game.myPosition;
     if (_follow && game.isRunning && pos != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -139,6 +245,7 @@ class _MapScreenState extends State<MapScreen> {
       appBar: AppBar(
         title: _ScoreTitle(player: me),
         actions: [
+          const WalletChip(),
           IconButton(
             tooltip: 'Sıralama',
             icon: const Icon(Icons.leaderboard_outlined),
@@ -158,6 +265,7 @@ class _MapScreenState extends State<MapScreen> {
           PopupMenuButton<String>(
             onSelected: (v) {
               if (v == 'pro') ProScreen.open(context);
+              if (v == 'clan') ClanScreen.open(context);
               if (v == 'settings') {
                 Navigator.push(
                   context,
@@ -168,6 +276,7 @@ class _MapScreenState extends State<MapScreen> {
             itemBuilder: (_) => [
               if (!game.isPro)
                 const PopupMenuItem(value: 'pro', child: Text('⭐ Pro\'ya geç')),
+              const PopupMenuItem(value: 'clan', child: Text('Klan')),
               const PopupMenuItem(value: 'settings', child: Text('Ayarlar')),
             ],
           ),
@@ -230,6 +339,29 @@ class _MapScreenState extends State<MapScreen> {
                           ),
                         ],
                       ),
+                    CircleLayer(circles: _landmarkCircles(world)),
+                    MarkerLayer(
+                      markers: [
+                        for (final l in world.landmarks)
+                          Marker(
+                            key: ValueKey('landmark-${l.id}'),
+                            point: l.position,
+                            width: 84,
+                            height: 84,
+                            child: LandmarkMarker(
+                              landmark: l,
+                              now: now,
+                              flag: l.ownerUid == null
+                                  ? null
+                                  : (l.ownerClanId != null &&
+                                        l.ownerClanId == world.clan?.id)
+                                  ? world.clan!.flag
+                                  : l.ownerFlag ?? const FlagSpec(),
+                              onTap: () => _openLandmark(l.id),
+                            ),
+                          ),
+                      ],
+                    ),
                     if (pos != null)
                       MarkerLayer(
                         markers: [
@@ -237,20 +369,23 @@ class _MapScreenState extends State<MapScreen> {
                             point: pos,
                             width: 26,
                             height: 26,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: Color(me.color),
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Colors.white,
-                                  width: 3,
-                                ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    blurRadius: 6,
-                                    color: Colors.black38,
+                            // Altındaki simge yapıya dokunulabilsin.
+                            child: IgnorePointer(
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: Color(me.color),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 3,
                                   ),
-                                ],
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      blurRadius: 6,
+                                      color: Colors.black38,
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -293,6 +428,7 @@ class _MapScreenState extends State<MapScreen> {
       bottomNavigationBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          const SiegeBanner(),
           RunPanel(
             onStart: () => _start(simulate: false),
             onSimulate: canSimulate ? () => _start(simulate: true) : null,
@@ -302,6 +438,31 @@ class _MapScreenState extends State<MapScreen> {
         ],
       ),
     );
+  }
+
+  List<CircleMarker> _landmarkCircles(WorldController world) {
+    final circles = <CircleMarker>[];
+    for (final l in world.landmarks) {
+      var show = l.id == _selectedLandmark || l.id == world.siegeLandmarkId;
+      if (!show) {
+        try {
+          show = world.isInRange(l);
+        } catch (_) {}
+      }
+      if (!show) continue;
+      final color = landmarkTierColor(l.tier);
+      circles.add(
+        CircleMarker(
+          point: l.position,
+          radius: l.radiusMeters.toDouble(),
+          useRadiusInMeter: true,
+          color: color.withValues(alpha: 0.15),
+          borderColor: color,
+          borderStrokeWidth: 2,
+        ),
+      );
+    }
+    return circles;
   }
 
   List<Polygon> _cellPolygons(Map<String, CellOwnership> cells, String myUid) =>
@@ -346,6 +507,154 @@ class _ScoreTitle extends StatelessWidget {
           const Icon(Icons.workspace_premium, color: Colors.amber, size: 20),
         ],
       ],
+    );
+  }
+}
+
+/// Haritadaki simge yapı işaretçisi: seviye ikonu, sahip bayrağı, kule rozeti,
+/// kuşatma göstergesi. 84×84 kutuda ortalanır.
+class LandmarkMarker extends StatelessWidget {
+  const LandmarkMarker({
+    super.key,
+    required this.landmark,
+    required this.now,
+    required this.onTap,
+    this.flag,
+  });
+
+  final Landmark landmark;
+  final DateTime now;
+  final VoidCallback onTap;
+
+  /// Sahibin (veya klanının) bayrağı; sahipsizse null.
+  final FlagSpec? flag;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = landmark;
+    final legendary = l.tier == LandmarkTier.legendary;
+    final size = legendary ? 48.0 : 36.0;
+    const c = 42.0; // kutunun merkezi
+    final color = landmarkTierColor(l.tier);
+    return Semantics(
+      button: true,
+      label: '${l.name}, ${l.tier.label}',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(
+              left: c - size / 2,
+              top: c - size / 2,
+              child: Container(
+                width: size,
+                height: size,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: color, width: legendary ? 3 : 2),
+                  boxShadow: [
+                    if (legendary)
+                      const BoxShadow(
+                        color: Color(0xCCFFC107),
+                        blurRadius: 16,
+                        spreadRadius: 3,
+                      )
+                    else
+                      const BoxShadow(color: Colors.black38, blurRadius: 4),
+                  ],
+                ),
+                child: Icon(
+                  landmarkTierIcon(l.tier),
+                  color: color,
+                  size: size * 0.6,
+                ),
+              ),
+            ),
+            if (flag != null)
+              Positioned(
+                left: c + size / 2 - 8,
+                top: c - size / 2 - 20,
+                child: FlagPin(flag!, height: 28),
+              ),
+            if (l.tower != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: c + size / 2 - 6,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black87,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '🏰 L${l.tower!.level(now)}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (l.siege != null)
+              Positioned(
+                left: c - size / 2 - 12,
+                top: c - size / 2 - 10,
+                child: const _SiegePulse(),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Atan çapraz kılıçlar.
+class _SiegePulse extends StatefulWidget {
+  const _SiegePulse();
+
+  @override
+  State<_SiegePulse> createState() => _SiegePulseState();
+}
+
+class _SiegePulseState extends State<_SiegePulse>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ScaleTransition(
+      scale: Tween(begin: 0.8, end: 1.15).animate(_c),
+      child: Container(
+        padding: const EdgeInsets.all(3),
+        decoration: const BoxDecoration(
+          color: Color(0xFFD32F2F),
+          shape: BoxShape.circle,
+        ),
+        child: const Text(
+          '⚔️',
+          semanticsLabel: 'Kuşatma altında',
+          style: TextStyle(fontSize: 14),
+        ),
+      ),
     );
   }
 }
