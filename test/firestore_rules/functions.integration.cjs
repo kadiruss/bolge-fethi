@@ -98,6 +98,33 @@ const expectErr = async (pr, code) => {
   assert.equal((await score("alice")).score, 150 + 75);
   await expectErr(call(g.claimRunReward, "bob", { runId: "r1" }), "already-exists");
 
+  // §14: hücreleri sunucu yazar. Carol 60 sn yürür (6 km/s) → hücreler + puan.
+  await fs.doc("users/carol").set({ name: "Carol", color: 3 });
+  const t0 = Date.now() - 70000;
+  const walk = Array.from({ length: 7 }, (_, i) => ({ lat: 41.0 + (i * 17) / 111320, lng: 29.0, t: t0 + i * 10000, acc: 5 }));
+  const w = await call(g.submitRunPath, "carol", { runId: "c1", samples: walk });
+  assert.equal(w.vehicleCooldownUntil, null);
+  assert.ok(w.newCells >= 3, JSON.stringify(w));
+  assert.equal(w.points, w.newCells); // boş hücre 1 puan
+  const anyCell = (await fs.collection("cells").where("ownerId", "==", "carol").get()).docs[0];
+  assert.ok(anyCell, "hücre sunucu tarafından yazıldı");
+  assert.equal(anyCell.get("region").split(":").length, 2);
+  assert.equal((await score("carol")).score, w.points);
+  // Aynı parçayı tekrar göndermek puan vermez (zaman geri gidemez)
+  const again = await call(g.submitRunPath, "carol", { runId: "c1", samples: walk });
+  assert.equal(again.points, 0);
+  // Araç: 43 km/s → hücre yok, ortak 10 dk soğuma (kuşatma da engellenir)
+  const t1 = Date.now() - 80000;
+  const car = Array.from({ length: 8 }, (_, i) => ({ lat: 41.1 + (i * 120) / 111320, lng: 29.0, t: t1 + i * 10000, acc: 5 }));
+  const carRes = await call(g.submitRunPath, "carol", { runId: "c2", samples: car });
+  assert.ok(carRes.vehicleCooldownUntil > Date.now(), JSON.stringify(carRes));
+  assert.ok(carRes.newCells <= 5);
+  assert.ok((await fs.doc("userPrivate/carol").get()).get("vehicleCooldownUntil") > Date.now());
+  const efesNow = (await fs.doc("landmarks/cur_efes").get()).data();
+  const sp = await call(g.siegePing, "carol", { landmarkId: "cur_efes", lat: efesNow.lat, lng: efesNow.lng, accuracy: 5 });
+  assert.equal(sp.state, "vehicleCooldown");
+  await expectErr(call(g.submitRunPath, "carol", { runId: "c3", samples: Array(201).fill(walk[0]) }), "invalid-argument");
+
   // Klanlar
   await expectErr(call(c.createClan, "bob", { name: "Bob Klan", tag: "BB", flag: { pattern: "solid", colors: [1, 2, 3], emblem: "none" } }), "failed-precondition");
   const flag = { pattern: "cross", colors: [1, 2, 3], emblem: "lion" };

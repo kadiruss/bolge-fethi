@@ -80,6 +80,29 @@ class GameController extends ChangeNotifier {
   // Harita verisi
   Map<String, CellOwnership> _remoteCells = {};
   final Map<String, CellOwnership> _pendingCells = {};
+
+  // DESIGN §14: sunucuya gönderilecek rota noktaları.
+  final List<PathPoint> _pendingPath = [];
+  bool _gapNext = false;
+  bool _flushing = false;
+  DateTime? _runStartedAt;
+  Timer? _flushTimer;
+  static const _flushInterval = Duration(seconds: 30);
+  static const _maxChunk = 200;
+
+  /// Sunucunun bildirdiği araç soğuması (istemci tespit etmese de).
+  DateTime? serverCooldownUntil;
+
+  /// İstemci veya sunucu araç soğumasından kalan süre.
+  Duration vehicleCooldownRemaining(DateTime now) {
+    final local = _tracker?.cooldownRemaining(now) ?? Duration.zero;
+    final until = serverCooldownUntil;
+    final server = until == null || !now.isBefore(until)
+        ? Duration.zero
+        : until.difference(now);
+    return local > server ? local : server;
+  }
+
   StreamSubscription<Map<String, CellOwnership>>? _cellsSub;
   Set<String> _watchedRegions = {};
   Set<String> _visibleRegions = {};
@@ -218,6 +241,11 @@ class GameController extends ChangeNotifier {
     simulating = simulate;
     runNewCells = 0;
     runCapturedCells = 0;
+    _pendingPath.clear();
+    _gapNext = false;
+    _runStartedAt = null;
+    _flushTimer?.cancel();
+    _flushTimer = Timer.periodic(_flushInterval, (_) => unawaited(_flush()));
     _tracker = RunTracker(privacyZones: [?privacyZone]);
     final stream = simulate
         ? SimulatedWalk(start!).stream()
@@ -251,6 +279,26 @@ class GameController extends ChangeNotifier {
     final entered = <CellId>[];
     final result = tracker.add(s, newlyEntered: entered);
     mockDetected = result == SampleResult.mocked;
+    _runStartedAt ??= tracker.startedAt;
+    // Sunucuya yalnızca kabul edilen ve gizli bölge DIŞINDAKİ noktalar gider;
+    // atlanan kısım "boşluk" olarak işaretlenir (araya hücre çizilmez).
+    final countable =
+        result == SampleResult.accepted || result == SampleResult.started;
+    final private = privacyZone?.contains(s.position) ?? false;
+    if (countable && !private) {
+      _pendingPath.add(
+        PathPoint(
+          s.position,
+          s.time,
+          accuracyMeters: s.accuracyMeters,
+          gap: _gapNext,
+        ),
+      );
+      _gapNext = false;
+    } else if (result != SampleResult.jitter &&
+        result != SampleResult.inaccurate) {
+      _gapNext = true;
+    }
     if (result == SampleResult.accepted ||
         result == SampleResult.started ||
         result == SampleResult.vehicleCooldown ||
@@ -276,27 +324,45 @@ class GameController extends ChangeNotifier {
       );
     }
     stolenFrom.forEach((name, n) => _captureEvents.add(CaptureEvent(name, n)));
-    if (_pendingCells.length >= _flushEvery) unawaited(_flush());
+    if (_pendingPath.length >= _flushEvery) unawaited(_flush());
     _updateWatch();
     notifyListeners();
   }
 
+  /// Bekleyen rota noktalarını sunucuya gönderir (DESIGN §14). Hücreleri ve
+  /// puanı sunucu hesaplar; yerel katman yalnızca anlık görüntü içindir.
   Future<void> _flush() async {
     final me = player;
-    if (me == null || _pendingCells.isEmpty) return;
-    final batch = Map.of(_pendingCells);
+    final started = _runStartedAt;
+    if (_flushing || me == null || started == null || _pendingPath.isEmpty) {
+      return;
+    }
+    _flushing = true;
+    final batch = _pendingPath.take(_maxChunk).toList();
+    final overlay = Map.of(_pendingCells);
     try {
-      await repo.claimCells(me, [
-        for (final id in batch.keys) CellId.parse(id),
-      ]);
-      // Gönderilenleri yerel katmandan çıkar; artık sunucu akışında görünürler.
-      for (final id in batch.keys) {
-        if (_pendingCells[id] == batch[id]) _pendingCells.remove(id);
+      final r = await repo.submitRunPath(
+        me,
+        started.millisecondsSinceEpoch.toString(),
+        batch,
+      );
+      _pendingPath.removeRange(0, batch.length);
+      for (final id in overlay.keys) {
+        if (_pendingCells[id] == overlay[id]) _pendingCells.remove(id);
       }
-      _remoteCells = {..._remoteCells, ...batch};
+      if (r.vehicleCooldownUntil != null) {
+        // Sunucu araç dedi: yerel tahmini gösterme, sunucu akışı doğruyu getirir.
+        serverCooldownUntil = r.vehicleCooldownUntil;
+      } else {
+        _remoteCells = {..._remoteCells, ...overlay};
+      }
+      notifyListeners();
     } catch (e) {
-      // Çevrimdışıysa bir sonraki denemede tekrar gönderilir.
-      debugPrint('Fetih gönderilemedi: $e');
+      // Çevrimdışıysa bir sonraki denemede tekrar gönderilir
+      // (sunucu 15 dk'dan eski noktaları kabul etmez).
+      debugPrint('Rota gönderilemedi: $e');
+    } finally {
+      _flushing = false;
     }
   }
 
@@ -311,13 +377,25 @@ class GameController extends ChangeNotifier {
     _clock = null;
     _tracker = null;
     simulating = false;
-    await _flush();
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    // Kalan noktaları gönder (önceki gönderim sürüyorsa onu bekle).
+    for (var i = 0; i < 20 && (_flushing || _pendingPath.isNotEmpty); i++) {
+      if (_flushing) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        continue;
+      }
+      final before = _pendingPath.length;
+      await _flush();
+      if (_pendingPath.length == before) break; // ağ hatası: vazgeç
+    }
 
     final started = tracker.startedAt;
     RunSummary? summary;
     if (started != null && tracker.path.length > 1) {
       summary = RunSummary(
-        id: started.millisecondsSinceEpoch.toString(),
+        // Sunucudaki rota durumuyla aynı kimlik (submitRunPath runId).
+        id: (_runStartedAt ?? started).millisecondsSinceEpoch.toString(),
         startedAt: started,
         duration: DateTime.now().difference(started),
         distanceMeters: tracker.distanceMeters,
@@ -390,6 +468,7 @@ class GameController extends ChangeNotifier {
     _cellsSub?.cancel();
     _runSub?.cancel();
     _clock?.cancel();
+    _flushTimer?.cancel();
     _cancelMotion();
     _captureEvents.close();
     super.dispose();

@@ -10,6 +10,7 @@ import '../core/economy/rules.dart';
 import '../core/economy/siege_engine.dart';
 import '../core/geo/cell_grid.dart';
 import '../core/models/models.dart';
+import '../core/run/run_tracker.dart';
 import 'game_repository.dart';
 
 /// Firebase kurulmadan çalışan demo modu. Veriler cihazda saklanır ve
@@ -260,6 +261,49 @@ class LocalGameRepository extends GameRepository {
     await _persistCells();
     _changes.add(null);
   }
+
+  /// Demo: sunucudaki `submitRunPath`'in yerel karşılığı (rota güvenilir
+  /// kabul edilir; hız denetimini istemci RunTracker zaten yaptı).
+  @override
+  Future<RunPathResult> submitRunPath(
+    Player player,
+    String runId,
+    List<PathPoint> points,
+  ) async {
+    final ids = <CellId>[];
+    final seen = <CellId>{};
+    PathPoint? prev = _pathLast[runId];
+    for (final p in points) {
+      final cells = prev == null || p.gap
+          ? [CellGrid.cellAt(p.position)]
+          : CellGrid.cellsAlongSegment(prev.position, p.position);
+      for (final c in cells) {
+        if (seen.add(c)) ids.add(c);
+      }
+      prev = p;
+    }
+    if (prev != null) _pathLast[runId] = prev;
+    var fresh = 0;
+    var stolen = 0;
+    for (final c in ids) {
+      final owner = _cells[c.id]?.ownerId;
+      if (owner == player.uid) continue;
+      if (owner == null) {
+        fresh++;
+      } else {
+        stolen++;
+      }
+    }
+    final before = _player?.score ?? 0;
+    await claimCells(player, ids);
+    return RunPathResult(
+      newCells: fresh,
+      capturedCells: stolen,
+      points: (_player?.score ?? 0) - before,
+    );
+  }
+
+  final Map<String, PathPoint> _pathLast = {};
 
   /// Demo için: [center] çevresine rakip botların bölgelerini yerleştirir.
   /// Yalnızca bir kez çalışır.

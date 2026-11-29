@@ -37,8 +37,11 @@ await t("haftalık puan şişirme reddedilir", assertFails(updateDoc(doc(alice, 
 await t("isim değiştirme", assertSucceeds(updateDoc(doc(alice, "users/alice"), { name: "Alice2" })));
 await t("başkasının profilini değiştirme reddedilir", assertFails(updateDoc(doc(bob, "users/alice"), { name: "Hacked" })));
 await t("kısa isim reddedilir", assertFails(updateDoc(doc(alice, "users/alice"), { name: "A" })));
-await t("hücre fethetme", assertSucceeds(setDoc(doc(alice, "cells/101:-20"), cell("alice"))));
-await t("bob alice'in hücresini kendi adına alabilir", assertSucceeds(setDoc(doc(bob, "cells/101:-20"), cell("bob"))));
+// DESIGN §14: hücreleri yalnızca sunucu (submitRunPath) yazar — istemci kendi adına bile yazamaz.
+await t("istemci kendi adına hücre yazamaz", assertFails(setDoc(doc(alice, "cells/101:-20"), cell("alice"))));
+await t("istemci hücre güncelleyemez", assertFails(setDoc(doc(bob, "cells/101:-20"), cell("bob"))));
+await t("istemci hücre silemez", assertFails(deleteDoc(doc(alice, "cells/101:-20"))));
+await t("giriş yapan hücre okuyabilir", assertSucceeds(getDoc(doc(alice, "cells/101:-20"))));
 await t("başkası adına hücre yazma reddedilir", assertFails(setDoc(doc(bob, "cells/5:5"), cell("alice"))));
 await t("eski zaman damgası reddedilir", assertFails(setDoc(doc(alice, "cells/6:6"), cell("alice", { capturedAt: Date.now() - 3600000 }))));
 await t("fazladan alan reddedilir", assertFails(setDoc(doc(alice, "cells/7:7"), cell("alice", { strength: 99 }))));

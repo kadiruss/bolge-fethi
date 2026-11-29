@@ -19,6 +19,30 @@ class GpsSample {
   final bool isMocked;
 }
 
+/// Sunucuya gönderilen rota noktası (DESIGN §14). [gap]: önceki noktayla
+/// arasına hücre çizilmez (gizli bölge veya araç soğuması boşluğu).
+class PathPoint {
+  const PathPoint(
+    this.position,
+    this.time, {
+    this.accuracyMeters = 5,
+    this.gap = false,
+  });
+
+  final LatLng position;
+  final DateTime time;
+  final double accuracyMeters;
+  final bool gap;
+
+  Map<String, dynamic> toMap() => {
+    'lat': position.latitude,
+    'lng': position.longitude,
+    't': time.millisecondsSinceEpoch,
+    'acc': accuracyMeters,
+    if (gap) 'gap': true,
+  };
+}
+
 /// Telefonun hareket algılamasından (Activity Recognition) gelen ipucu.
 enum MotionKind { inVehicle, onBicycle, onFoot, still, unknown }
 

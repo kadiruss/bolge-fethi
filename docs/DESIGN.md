@@ -223,3 +223,22 @@ Amaç: Araçla gezerek hücre boyamak ve araçla gelip hemen kuşatma başlatmak
 Not: Yoğun trafikte araba 15 km/s gidebilir; yalnızca hızla bisikletten ayırt edilemez. Bu yüzden Activity Recognition ve adım tutarlılığı kontrolü de kullanılır. Hiçbir yöntem %100 değildir; katmanlar birlikte caydırır.
 
 `SiegeState`'e `vehicleCooldown` eklenir.
+
+## 14. Hücreleri sunucu yazar: rota doğrulama (uygulandı)
+
+İstemci artık `cells` koleksiyonuna **yazamaz** (`allow write: if false`). Koşu sırasında GPS noktaları en fazla 200'lük parçalar halinde, en geç 30 sn'de bir `submitRunPath({runId, samples:[{lat,lng,t,acc,gap?}]})` callable'ına gönderilir. Sunucu (`functions/src/path.ts`) şunları yapar:
+
+| Denetim | Kural |
+|---|---|
+| Zaman | Noktalar artan sırada olmalı. En fazla 30 sn gelecekte, en fazla **15 dk eski** olabilir; geçmişe dönük rota uydurulamaz. |
+| Doğruluk ve titreme | Doğruluk ≤ 35 m. 4 m'den kısa hareket yok sayılır. |
+| Hız | 60 sn kayan pencere ortalaması > 30 km/s ise (pencere 15 sn dolmadıysa tek parça > 50 km/s) **10 dk araç soğuması** başlar. Soğuma `userPrivate.vehicleCooldownUntil` üzerinden kuşatmayla ortak tutulur ve koşular arası sürer. |
+| Süreklilik | Bir parçanın ilk noktası, önceki parçanın son noktasıyla birlikte denetlenir. Işınlanma yakalanır. |
+| `gap` | İstemcinin bilerek bıraktığı boşluk: gizli bölge veya istemci araç soğuması. Araya hücre çizilmez. Boşluk 10 dk'dan kısaysa hız yine denetlenir. Gizli bölgedeki noktalar **sunucuya hiç gönderilmez**. |
+| Hücreler | Dart `CellGrid` ile aynı hesap. Parça başına en fazla 300 hücre, tek transaction'da yazılır. |
+| Puan | Boş hücre 1, rakipten alınan 2. **Günde en fazla 600 hücre puanı.** |
+
+Bilinen sınırlar:
+- Gerçekçi yürüme hızında uydurulmuş bir rota sunucuda ayırt edilemez. Günlük sınır bu riski sınırlar; asıl çözüm Play Integrity'dir (yol haritası).
+- Araca binilen ilk ~10 sn, önceki yürüyüşle ortalandığı için sayılabilir. Ardından 10 dk soğuma başlar.
+- Çevrimdışı kalınırsa 15 dk'dan eski noktalar kabul edilmez.

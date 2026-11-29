@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../core/geo/cell_grid.dart';
 import '../core/models/models.dart';
+import '../core/run/run_tracker.dart';
 
 /// Depo işlemlerinin kullanıcıya gösterilebilir (Türkçe) hatası.
 class GameException implements Exception {
@@ -16,6 +17,23 @@ class GameException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// `submitRunPath` sonucu.
+class RunPathResult {
+  const RunPathResult({
+    this.newCells = 0,
+    this.capturedCells = 0,
+    this.points = 0,
+    this.vehicleCooldownUntil,
+  });
+
+  final int newCells;
+  final int capturedCells;
+  final int points;
+
+  /// Sunucu araç tespit ettiyse soğumanın bitişi.
+  final DateTime? vehicleCooldownUntil;
 }
 
 /// Oyun verisine erişim. Firestore (çevrimiçi) ve yerel (demo) uygulamaları var.
@@ -34,8 +52,17 @@ abstract class GameRepository {
   /// Verilen bölgelerdeki hücre sahipliklerini canlı izler.
   Stream<Map<String, CellOwnership>> watchRegions(List<String> regions);
 
-  /// Hücreleri [player] adına fetheder.
+  /// Hücreleri [player] adına fetheder. Yalnızca demo (yerel) depo kullanır;
+  /// çevrimiçi modda hücreleri sunucu yazar — bkz. [submitRunPath].
   Future<void> claimCells(Player player, List<CellId> cells);
+
+  /// DESIGN §14: koşu rotasının bir parçasını gönderir. Sunucu rotayı doğrular,
+  /// geçilen hücreleri kendisi hesaplayıp yazar ve puanı verir.
+  Future<RunPathResult> submitRunPath(
+    Player player,
+    String runId,
+    List<PathPoint> points,
+  ) => throw UnimplementedError();
 
   Future<void> saveRun(String uid, RunSummary run);
 

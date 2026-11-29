@@ -21,6 +21,8 @@ import { sendSiegeEvents } from "./notify";
 import { addScore, awardDefense } from "./score";
 import { holdPoints, runPoints, siegeAbandonAfterMs } from "./rules";
 import { onSchedule } from "firebase-functions/v2/scheduler";
+import { capCellPoints, maxSamplesPerChunk, processPath, stateFromDoc } from "./path";
+import { cellNewPoints, cellStealPoints, cellRegion, latStep, lngStep } from "./rules";
 
 const TILE_TTL_MS = 30 * 24 * 3_600_000;
 const TILE_LOCK_MS = 90_000;
@@ -196,6 +198,84 @@ export const claimRunReward = authedCall(async (uid, data) => {
     await addScore(uid, r.points, r.now);
     return { reward: r.reward, coins: r.coins, points: r.points };
   });
+});
+
+// ---------------------------------------------------------------------------
+// submitRunPath {runId, samples:[{lat,lng,t,acc,gap?}]} → {newCells, capturedCells, points, vehicleCooldownUntil}
+// DESIGN §14: hücreleri yalnızca sunucu yazar; rota burada doğrulanır.
+// ---------------------------------------------------------------------------
+export const submitRunPath = authedCall(async (uid, data) => {
+  const runId = requireId(data.runId, "Koşu");
+  const samples = Array.isArray(data.samples) ? (data.samples as unknown[]) : null;
+  if (!samples || samples.length > maxSamplesPerChunk) {
+    throw new HttpsError("invalid-argument", `En fazla ${maxSamplesPerChunk} nokta gönderilebilir.`);
+  }
+  const fs = db();
+  const userRef = fs.doc(`users/${uid}`);
+  const privRef = fs.doc(`userPrivate/${uid}`);
+
+  const out = await fs.runTransaction(async (tx) => {
+    const [userSnap, privSnap] = await tx.getAll(userRef, privRef);
+    if (!userSnap.exists) throw new RuleError("failed-precondition", "Önce profil oluştur.");
+    const now = Date.now();
+    const prev = stateFromDoc(privSnap.get("runPath"));
+    // Araç soğuması kuşatmayla ortak (siegePing de aynı alanı yazar).
+    const sharedCool = typeof privSnap.get("vehicleCooldownUntil") === "number"
+      ? (privSnap.get("vehicleCooldownUntil") as number)
+      : null;
+    const seed = prev ? { ...prev, cooldownUntil: Math.max(prev.cooldownUntil ?? 0, sharedCool ?? 0) || null } : null;
+    const r = processPath(
+      seed ?? (sharedCool ? { runId: "", last: null, window: [], cooldownUntil: sharedCool, day: "", dayCellPoints: 0 } : null),
+      runId,
+      samples,
+      now,
+    );
+
+    const refs = r.cells.map((id) => fs.doc(`cells/${id}`));
+    const snaps = refs.length ? await tx.getAll(...refs) : [];
+    const name = str(userSnap.get("name")) ?? "Fatih";
+    const color = int(userSnap.get("color"));
+    let newCells = 0;
+    let capturedCells = 0;
+    snaps.forEach((snap, i) => {
+      const owner = snap.get("ownerId");
+      if (owner === uid) return;
+      if (owner) capturedCells++;
+      else newCells++;
+      const [row, col] = r.cells[i].split(":").map(Number);
+      tx.set(refs[i], {
+        ownerId: uid,
+        ownerName: name,
+        color,
+        capturedAt: now,
+        region: cellRegion((row + 0.5) * latStep, (col + 0.5) * lngStep),
+      });
+    });
+    const earned = newCells * cellNewPoints + capturedCells * cellStealPoints;
+    const capped = capCellPoints(r.state, earned);
+    const cool = capped.state.cooldownUntil;
+    tx.set(
+      privRef,
+      { runPath: capped.state, ...(cool && cool > (sharedCool ?? 0) ? { vehicleCooldownUntil: cool } : {}) },
+      { merge: true },
+    );
+    return {
+      newCells,
+      capturedCells,
+      points: capped.points,
+      vehicleCooldownUntil: cool && cool > now ? cool : null,
+      rejected: r.rejected,
+      now,
+    };
+  });
+  await addScore(uid, out.points, out.now);
+  return {
+    newCells: out.newCells,
+    capturedCells: out.capturedCells,
+    points: out.points,
+    vehicleCooldownUntil: out.vehicleCooldownUntil,
+    rejected: out.rejected,
+  };
 });
 
 // ---------------------------------------------------------------------------

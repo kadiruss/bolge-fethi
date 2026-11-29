@@ -82,12 +82,13 @@ class RunPanel extends StatelessWidget {
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (tracker.inCooldown(DateTime.now()))
+                    if (game.vehicleCooldownRemaining(DateTime.now()) >
+                        Duration.zero)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text(
                           '🚗 ${_vehicleReason(tracker.lastVehicleReason)} '
-                          '${formatDuration(tracker.cooldownRemaining(DateTime.now()))} '
+                          '${formatDuration(game.vehicleCooldownRemaining(DateTime.now()))} '
                           'sonra fethe devam.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: theme.colorScheme.error),

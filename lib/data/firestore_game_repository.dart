@@ -9,6 +9,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../core/geo/cell_grid.dart';
 import '../core/models/models.dart';
+import '../core/run/run_tracker.dart';
 import 'game_repository.dart';
 
 /// Firebase tabanlı çok oyunculu uygulama.
@@ -101,26 +102,33 @@ class FirestoreGameRepository extends GameRepository {
     return controller.stream;
   }
 
+  /// Çevrimiçi modda istemci hücre YAZAMAZ (firestore.rules): hücreleri
+  /// sunucu [submitRunPath] ile yazar.
   @override
-  Future<void> claimCells(Player player, List<CellId> cells) async {
-    final now = DateTime.now();
-    // Firestore toplu yazma sınırı 500.
-    for (var i = 0; i < cells.length; i += 400) {
-      final batch = _db.batch();
-      for (final c in cells.skip(i).take(400)) {
-        batch.set(
-          _cells.doc(c.id),
-          CellOwnership(
-            cellId: c.id,
-            ownerId: player.uid,
-            ownerName: player.name,
-            color: player.color,
-            capturedAt: now,
-          ).toMap(c.region),
-        );
-      }
-      await batch.commit();
-    }
+  Future<void> claimCells(Player player, List<CellId> cells) async =>
+      throw const GameException(
+        'Hücreler sunucuda hesaplanır; submitRunPath kullanın.',
+      );
+
+  @override
+  Future<RunPathResult> submitRunPath(
+    Player player,
+    String runId,
+    List<PathPoint> points,
+  ) async {
+    final d = await _call('submitRunPath', {
+      'runId': runId,
+      'samples': [for (final p in points) p.toMap()],
+    });
+    final cool = d['vehicleCooldownUntil'];
+    return RunPathResult(
+      newCells: (d['newCells'] as num?)?.toInt() ?? 0,
+      capturedCells: (d['capturedCells'] as num?)?.toInt() ?? 0,
+      points: (d['points'] as num?)?.toInt() ?? 0,
+      vehicleCooldownUntil: cool is num
+          ? DateTime.fromMillisecondsSinceEpoch(cool.toInt())
+          : null,
+    );
   }
 
   @override

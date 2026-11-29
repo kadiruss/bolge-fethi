@@ -26,7 +26,7 @@ Tüm kurallar ve sayılar: [`docs/DESIGN.md`](docs/DESIGN.md).
 | Son konum ve bildirim jetonu herkese açık profilde değil, gizli belgelerde | `userPrivate`, `userTokens` |
 | GPS doğruluğu 35 m'den kötüyse nokta atılır | `RunTracker` |
 | Puanları ve Pro durumunu yalnızca sunucu yazar | `firestore.rules`, `functions/` |
-| Başkası adına hücre yazılamaz, zaman damgası ±10 dk | `firestore.rules` |
+| **Hücreleri yalnızca sunucu yazar**: rota zamanı, hızı ve sürekliliği doğrulanır; günde en fazla 600 hücre puanı | `submitRunPath`, `firestore.rules` |
 | **Gizli bölge:** ev konumunun 250 m çevresi asla paylaşılmaz | Ayarlar |
 
 ## Ücretsiz ve Pro
@@ -57,9 +57,9 @@ flutter run            # Android telefon/emülatör bağlıyken
 
 Testler:
 ```bash
-flutter test                                          # 88 test: kurallar, kuşatma, puan, araç tespiti, ekranlar, uçtan uca
-cd functions && npm install && npm test               # 72 sunucu birim testi
-cd test/firestore_rules && npm install && npm test    # 81 Firestore + 12 Storage kural testi + emülatörde uçtan uca (Java gerekir)
+flutter test                                          # 90 test: kurallar, kuşatma, puan, araç tespiti, ekranlar, uçtan uca
+cd functions && npm install && npm test               # 81 sunucu birim testi
+cd test/firestore_rules && npm install && npm test    # 83 Firestore + 12 Storage kural testi + emülatörde uçtan uca (Java gerekir)
 ```
 
 ## Yayına hazırlık adımları
@@ -146,7 +146,7 @@ firestore.rules    Güvenlik kuralları
 - [ ] **Gerçek cihazda saha testi** ve oyun dengesi (gelir, kule hızı, puanlar)
 - [ ] **Play Integrity API** (rootlu/sahte cihaz tespiti) — gerçek para ekonomisi için şart
 - [ ] Google ile giriş: anonim hesabı kalıcı hesaba bağlama (telefon değişince ilerleme kaybolmasın)
-- [ ] Hücre puanları için sunucu tarafı rota doğrulaması (şu an hücreleri istemci yazar; kurallar yalnızca sahibi ve zamanı doğrular)
+- [x] Hücreleri sunucu yazar: rota doğrulama, süreklilik, günlük 600 hücre puanı sınırı (DESIGN §14)
 - [ ] Ücretli harita karo sağlayıcısına geçiş (bkz. yukarıdaki uyarı)
 - [ ] Efsanevi yapı koordinatlarının doğrulanması (`approx` işaretliler)
 - [ ] Adım entegrasyonu (Health Connect), Adım Macerası fikriyle birleştirme

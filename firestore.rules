@@ -86,19 +86,8 @@ service cloud.firestore {
 
     match /cells/{cellId} {
       allow read: if signedIn();
-      // Bir hücreyi yalnızca kendi adına fethedebilirsin.
-      allow create, update: if signedIn()
-          && request.resource.data.keys().hasOnly(
-               ['ownerId', 'ownerName', 'color', 'capturedAt', 'region'])
-          && request.resource.data.ownerId == request.auth.uid
-          && request.resource.data.ownerName is string
-          && request.resource.data.color is int
-          && request.resource.data.region is string
-          // Zaman damgası sunucu saatinden en fazla 10 dk sapabilir.
-          && request.resource.data.capturedAt is int
-          && math.abs(request.resource.data.capturedAt - request.time.toMillis()) < 600000
-          && cellId.matches('^-?[0-9]+:-?[0-9]+$');
-      allow delete: if false;
+      // DESIGN §14: hücreleri YALNIZCA sunucu yazar (submitRunPath rotayı doğrular).
+      allow write: if false;
     }
 
     // Simge yapılar: yalnızca sunucu yazar, giriş yapan okur.
