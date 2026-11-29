@@ -691,6 +691,9 @@ class WorldController extends ChangeNotifier {
 
   // ---------------- Yardımcılar ----------------
 
+  /// Dışarıdan gelen kısa bildirimi (ör. FCM ön plan mesajı) UI'a iletir.
+  void announce(String text) => _say(text);
+
   void _say(String m) {
     if (!_messages.isClosed) _messages.add(m);
   }

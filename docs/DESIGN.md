@@ -165,7 +165,7 @@ Hepsi `onCall`, giriş zorunlu. Hata: `HttpsError` (`failed-precondition`, `inva
 | runReward(4.37 km, bugün 0) | 43 |
 | runReward(20 km, bugün 70) | 30 |
 
-## 12. Puan ve sıralama (entegrasyonda eklenecek)
+## 12. Puan ve sıralama (uygulandı)
 
 Puanları yalnızca sunucu yazar: `users.score` (toplam), `users.weeklyScore` ve `users.scoreWeek`. Haftalık puan `weekKey` mantığıyla sıfırlanır. Klanın haftalık puanı `clans.weeklyScore` alanında, üyelerin puanları toplanarak tutulur.
 
@@ -207,7 +207,7 @@ Test vektörleri: `defensePoints(legendary, L24) = 1250`, `defensePoints(local, 
 
 Sıralamalar: haftalık, tüm zamanlar, klan (haftalık). Ücretsiz oyuncu ilk 10'u ve kendi sırasını görür, Pro ilk 100'ü görür.
 
-## 13. Araç engeli: ortalama hız ve araç soğuması (entegrasyonda eklenecek)
+## 13. Araç engeli: ortalama hız ve araç soğuması (uygulandı)
 
 Amaç: Araçla gezerek hücre boyamak ve araçla gelip hemen kuşatma başlatmak işe yaramasın. Uzaktaki bir yapıya (Efes, Piramitler) araçla gidilebilir, ama son kısım yürüyerek ve bekleyerek yapılmalı.
 

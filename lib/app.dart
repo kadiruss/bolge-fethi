@@ -5,6 +5,7 @@ import 'data/game_repository.dart';
 import 'services/ads_service.dart';
 import 'services/location_service.dart';
 import 'services/motion_service.dart';
+import 'services/notification_service.dart';
 import 'services/subscription_service.dart';
 import 'state/game_controller.dart';
 import 'state/world_controller.dart';
@@ -32,6 +33,7 @@ class _BolgeFethiAppState extends State<BolgeFethiApp> {
   late final SubscriptionService subscriptions;
   late final AdsService ads = widget.ads ?? AdsService();
   String? _worldUid;
+  final notifications = NotificationService();
 
   @override
   void initState() {
@@ -67,11 +69,21 @@ class _BolgeFethiAppState extends State<BolgeFethiApp> {
     } catch (e) {
       debugPrint('Dünya katmanı başlatılamadı: $e');
     }
+    // "Kulen saldırı altında!" bildirimleri: jetonu kaydet, ön planda gelen
+    // bildirimi harita mesajı olarak göster. Demo modunda hiçbir şey yapmaz.
+    try {
+      if (await notifications.init(widget.repo, uid)) {
+        notifications.messages.listen(world.announce);
+      }
+    } catch (e) {
+      debugPrint('Bildirimler başlatılamadı: $e');
+    }
   }
 
   @override
   void dispose() {
     game.removeListener(_maybeInitWorld);
+    notifications.dispose();
     world.dispose();
     game.dispose();
     subscriptions.dispose();

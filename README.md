@@ -9,12 +9,21 @@ Google Play için Flutter + Firebase ile yazılmış, **Pro abonelikli** bir kon
 - Dünya ~44 m × 42 m'lik hücrelere bölünür (`lib/core/geo/cell_grid.dart`).
 - "Fethe başla" ile koşu başlar; GPS rotanın geçtiği her hücre senin olur.
 - Başka bir oyuncunun hücresinden geçersen onu **ele geçirirsin**.
-- Haftalık sıralama her pazartesi (ISO haftası) sıfırlanır.
+- **Simge yapılar:** Piramitler, Efes, Big Ben (84 efsanevi yapı) ve oyuncunun bölgesindeki tarihi/yerel yapılar (OpenStreetMap'ten otomatik). Yanına gidip belirli süre kalarak ele geçirilir, **saatlik altın** getirir.
+- **Kule:** Altınla kurulur, her saat güçlenir; rakibin ele geçirmesi için gereken kişi (1-4) ve süre (5-60 dk) artar. Yıkılınca maliyetin yarısı kurana döner.
+- **Klanlar, bayrak ve profil fotoğrafı:** Yapıların üstünde sahibinin bayrağı dalgalanır.
+- **Puan ve sıralama:** Ele geçirme puanı zorluğa göre (kuleli efsanevi yapı 2.500 puana kadar), savunmacılara da puan. Haftalık, tüm zamanlar ve klan sıralaması; haftalık her pazartesi sıfırlanır.
+
+Tüm kurallar ve sayılar: [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ### Hile ve güvenlik önlemleri
 | Önlem | Nerede |
 |---|---|
-| 30 km/s üstü hız sayılmaz (araç), uyarı gösterilir | `RunTracker` |
+| Son 60 sn **ortalama hız** > 30 km/s → araç; **10 dk soğuma** (hücre ve kuşatma sayılmaz) | `RunTracker`, `siegePing` |
+| Telefonun hareket algılaması (`IN_VEHICLE`) ve adım tutarlılığı (adım yok + hareket var) | `MotionService` |
+| Sahte konum (`isMocked`) reddedilir | `RunTracker` |
+| Savunma puanı hilesine karşı: ikili günde 1, yapı başına 6 saatte 1 | `score.ts` |
+| Son konum ve bildirim jetonu herkese açık profilde değil, gizli belgelerde | `userPrivate`, `userTokens` |
 | GPS doğruluğu 35 m'den kötüyse nokta atılır | `RunTracker` |
 | Puanları ve Pro durumunu yalnızca sunucu yazar | `firestore.rules`, `functions/` |
 | Başkası adına hücre yazılamaz, zaman damgası ±10 dk | `firestore.rules` |
@@ -26,9 +35,13 @@ Google Play için Flutter + Firebase ile yazılmış, **Pro abonelikli** bir kon
 |---|---|---|
 | Bölge fethi, harita | ✅ | ✅ |
 | Reklam | Banner | **Yok** |
-| Sıralama | İlk 10 + kendi sıran | İlk 100 |
+| Sıralama (haftalık/tüm/klan) | İlk 10 + kendi sıran | İlk 100 |
 | Koşu geçmişi | Son 3 (haritasız) | Sınırsız + rota haritası |
 | Renkler | 6 | 18 |
+| Bayrak desen/amblem | 4 desen, 8 amblem | 8 desen, 16 amblem |
+| Altın geliri | Normal | **+%25** |
+| Kule hakkı | 3 | 6 |
+| Klan | Katılabilir | **Kurabilir** |
 | Pro rozeti | – | ✅ |
 
 Ürün kimlikleri: `pro_monthly`, `pro_yearly` (`lib/services/subscription_service.dart`).
@@ -40,13 +53,13 @@ flutter pub get
 flutter run            # Android telefon/emülatör bağlıyken
 ```
 
-`google-services.json` yoksa uygulama **demo modunda** açılır: veriler cihazda tutulur, ilk konumun çevresine 3 rakip bot yerleşir. Harita altındaki 🤖 butonu GPS olmadan sahte bir yürüyüş başlatır (emülatörde test için).
+`google-services.json` yoksa uygulama **demo modunda** açılır: veriler cihazda tutulur, çevrene 3 rakip bot, 8 simge yapı (bir kısmı kuleli) ve `DEMO01` kodlu bir bot klanı yerleşir. Harita altındaki 🤖 butonu GPS olmadan sahte bir yürüyüş başlatır; simge yapı sayfasındaki **"Demo: yapının yanına git"** butonu kuşatmayı yürümeden denemeyi sağlar.
 
 Testler:
 ```bash
-flutter test                                   # 15 test: ızgara, hile filtresi, oyun akışı, ekranlar
-cd functions && npm install && npm test        # sunucu testleri
-cd test/firestore_rules && npm install && npm test   # 17 güvenlik kuralı testi (Java gerekir)
+flutter test                                          # 88 test: kurallar, kuşatma, puan, araç tespiti, ekranlar, uçtan uca
+cd functions && npm install && npm test               # 72 sunucu birim testi
+cd test/firestore_rules && npm install && npm test    # 81 Firestore + 12 Storage kural testi + emülatörde uçtan uca (Java gerekir)
 ```
 
 ## Yayına hazırlık adımları
@@ -58,12 +71,15 @@ cd test/firestore_rules && npm install && npm test   # 17 güvenlik kuralı test
 1. [Firebase Console](https://console.firebase.google.com)'da proje oluştur, **Blaze** planına geç (Cloud Functions için gerekli; düşük kullanımda ücretsiz kotalar yeter).
 2. Android uygulaması ekle, `google-services.json` dosyasını `android/app/` içine koy.
 3. Authentication → **Anonim** girişi etkinleştir.
-4. Firestore'u oluştur, sonra:
+4. Firestore ve **Storage**'ı oluştur, sonra:
    ```bash
    npm i -g firebase-tools && firebase login
    firebase use --add
-   firebase deploy --only firestore,functions
+   firebase deploy --only firestore,storage,functions
+   cd functions && npm run seed      # 84 efsanevi yapıyı yükler
    ```
+   `sweepSieges` her 10 dk çalışır (Cloud Scheduler; Blaze planında otomatik açılır).
+5. ⚠️ `functions/src/data/legendary.json` içinde `"approx": true` işaretli 23 yapının koordinatlarını yayından önce haritadan doğrula (oyuncu yarıçap içinde olmalı).
 
 ### 3. Google Play Console
 1. Uygulamayı oluştur, ilk sürümü **dahili test** kanalına yükle (abonelik ürünleri için önce bir sürüm gerekir).
@@ -72,6 +88,8 @@ cd test/firestore_rules && npm install && npm test   # 17 güvenlik kuralı test
 4. Gelir elde etme → Gerçek zamanlı geliştirici bildirimleri: Pub/Sub konusu `play-billing` olarak ayarla. Yenileme ve iptal olayları bu konu üzerinden gelir.
 5. **Politika formları:**
    - *Konum izni:* Uygulama yalnızca ön plan servisi kullanır, `ACCESS_BACKGROUND_LOCATION` istemez.
+   - *Fiziksel aktivite izni (`ACTIVITY_RECOGNITION`):* yalnızca koşu sırasında araç tespiti (hile önleme) için.
+   - *Kullanıcı içeriği (profil fotoğrafı):* şikayet et/engelle mevcut; 3 farklı şikayette fotoğraf otomatik gizlenir.
    - *Ön plan servisi türü:* `location`. Gerekçe olarak "kullanıcının başlattığı koşu takibi" yaz.
    - *Veri güvenliği:* hassas konum, uygulama işlevselliği için toplanıyor ve diğer oyunculara hücre olarak gösteriliyor.
 
@@ -120,10 +138,16 @@ firestore.rules    Güvenlik kuralları
 
 ## Yol haritası (sonraki adımlar)
 
-- [ ] **Klanlar** (Pro): takım kur, şehri birlikte boya, klan sıralaması
+- [x] Klanlar, bayrak, profil fotoğrafı (şikayet/engelle)
+- [x] Altın, simge yapılar, kule, kuşatma
+- [x] Puan ve sıralama (haftalık / tüm zamanlar / klan), savunma puanı
+- [x] Araç engeli: ortalama hız, 10 dk soğuma, hareket algılama, adım tutarlılığı, sahte konum
+- [x] "Kulen saldırı altında!" bildirimleri (FCM)
+- [ ] **Gerçek cihazda saha testi** ve oyun dengesi (gelir, kule hızı, puanlar)
+- [ ] **Play Integrity API** (rootlu/sahte cihaz tespiti) — gerçek para ekonomisi için şart
 - [ ] Google ile giriş: anonim hesabı kalıcı hesaba bağlama (telefon değişince ilerleme kaybolmasın)
-- [ ] Hücre gücü: kendi bölgende tekrar koşunca hücre güçlenir, ele geçirmek için birkaç geçiş gerekir
-- [ ] Bildirim: "Bölgen saldırı altında!" (FCM), oyuncuyu geri getiren en güçlü araç
+- [ ] Hücre puanları için sunucu tarafı rota doğrulaması (şu an hücreleri istemci yazar; kurallar yalnızca sahibi ve zamanı doğrular)
+- [ ] Ücretli harita karo sağlayıcısına geçiş (bkz. yukarıdaki uyarı)
+- [ ] Efsanevi yapı koordinatlarının doğrulanması (`approx` işaretliler)
 - [ ] Adım entegrasyonu (Health Connect), Adım Macerası fikriyle birleştirme
-- [ ] Sunucu tarafı hız doğrulaması (Cloud Function'da hücre sırası ve zaman kontrolü)
 - [ ] Haftalık sezon ödülleri ve rozetler
